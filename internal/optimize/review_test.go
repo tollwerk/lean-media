@@ -91,8 +91,10 @@ func TestOptimizeFailsWhenTheInputChangesMeanwhile(t *testing.T) {
 	m.Stat = info
 	script := box.script()
 	svgo := func(args []string) (run.Result, error) {
-		// another program writes the input while SVGO runs
-		if err := os.WriteFile(m.Path, []byte("other data"), 0o600); err != nil {
+		// another program writes the input while SVGO runs; a new size, since
+		// a rewrite of the same size within one tick of the clock keeps the
+		// state of the file
+		if err := os.WriteFile(m.Path, []byte("other input data"), 0o600); err != nil {
 			return run.Result{}, err
 		}
 
