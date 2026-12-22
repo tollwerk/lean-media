@@ -1,0 +1,9 @@
+{
+  "name": "lean-media-svgo",
+  "private": true,
+  "description": "SVGO for the lean-media image",
+  "license": "MIT",
+  "dependencies": {
+    "svgo": "4.1.0"
+  }
+}

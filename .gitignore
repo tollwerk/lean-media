@@ -1,0 +1,6 @@
+.lean-media/
+coverage/
+/lean-media
+/CLAUDE.md
+/.claude/
+/integration.test

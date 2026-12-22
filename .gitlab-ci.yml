@@ -1,0 +1,88 @@
+# Pipeline of lean-media, built from the components of the tollwerk guidelines.
+# The jobs run "guidelines gate", which runs the same checks locally.
+# "guidelines install" pins the components to the version of the guidelines the project uses.
+#
+# build:image builds the image for linux/amd64 and pushes it with the commit
+# as tag; arm64 would compile libjxl, libvips and FFmpeg under emulation for
+# hours. integration runs the integration tests in that image with the real
+# tools. The SBOM of the image goes to Dependency-Track on main and on tags,
+# once the pipeline has passed; see "Stücklisten" in
+# guidelines/base/dependencies.md of the guidelines.
+
+stages:
+  - lint
+  - test
+  - build
+  - integration
+
+include:
+  - component: $CI_SERVER_FQDN/tollwerk/guidelines/base@2cef6672995686f489aca2ef173f0e47bb88f510
+  - component: $CI_SERVER_FQDN/tollwerk/guidelines/go@2cef6672995686f489aca2ef173f0e47bb88f510
+  - component: $CI_SERVER_FQDN/tollwerk/guidelines/sbom@2cef6672995686f489aca2ef173f0e47bb88f510
+    inputs:
+      images: "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+
+build:image:
+  stage: build
+  image: docker:29
+  services:
+    - name: docker:29-dind
+      alias: docker
+      command: ["--tls=false"]
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+    DOCKER_BUILDKIT: "1"
+  before_script:
+    - |
+      for i in $(seq 1 30); do
+        docker info > /dev/null 2>&1 && break
+        [ "$i" = "30" ] && { echo "Docker daemon not ready"; exit 1; }
+        sleep 2
+      done
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    # the version is the tag without v, else the short commit
+    - VERSION="${CI_COMMIT_TAG#v}"; VERSION="${VERSION:-$CI_COMMIT_SHORT_SHA}"
+    - docker build --platform linux/amd64 --build-arg "VERSION=${VERSION}" -t "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}" .
+    - docker push "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH
+
+# The test program is static, so it runs in the image without a Go toolchain
+integration:build:
+  stage: build
+  image: golang:1.27-alpine3.24
+  variables:
+    CGO_ENABLED: "0"
+  script:
+    - go test -c -tags integration -o integration.test ./internal/cli
+  artifacts:
+    paths:
+      - integration.test
+    expire_in: 1 day
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH
+
+integration:
+  stage: integration
+  image:
+    name: "${CI_REGISTRY_IMAGE}:${CI_COMMIT_SHA}"
+    entrypoint: [""]
+  needs:
+    - build:image
+    - integration:build
+  script:
+    # testdata lies relative to the package
+    - cd internal/cli && ../../integration.test -test.v -test.run Integration
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH

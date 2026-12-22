@@ -1,0 +1,18 @@
+# Sources of the parts of this image
+
+lean-media is licensed under the MIT License. The image contains third-party programs under their own licenses. The license texts of the parts built for this image lie next to this file; the Alpine packages carry their license in the package database, shown with `apk info --license <package>`.
+
+| Part | License | Source |
+| --- | --- | --- |
+| lean-media | MIT | <https://code.tollwerk.net/joschi-kuphal/lean-media>, the tag of the image version |
+| libjxl 0.11.2: cjpegli, cjxl, djxl, ssimulacra2 | BSD-3-Clause | <https://github.com/libjxl/libjxl/tree/v0.11.2> |
+| libvips 8.19.0 | LGPL-2.1-or-later | <https://github.com/libvips/libvips/releases/tag/v8.19.0>, the release archive with the SHA-256 and build configuration in the Dockerfile of lean-media |
+| FFmpeg 9.1, ffprobe only | LGPL-2.1-or-later | <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz>, with the SHA-256 and build configuration in the Dockerfile of lean-media |
+| primitive and its Go modules | MIT and others, see `primitive/` | <https://github.com/fogleman/primitive>, versions in `docker/primitive/go.sum` of lean-media |
+| SVGO and its npm packages | MIT and others, in each package | <https://github.com/svg/svgo>, versions in `docker/svgo/package-lock.json` of lean-media |
+| pngquant 3.0.3 | GPL-3.0-or-later | the Alpine 3.24 package; <https://github.com/kornelski/pngquant/tree/3.0.3> and the Alpine `aports` repository |
+| oxipng, libavif, libwebp, Node.js and the Alpine base | their own licenses | the Alpine 3.24 packages; the Alpine `aports` repository |
+
+## Written offer of the source
+
+On request, the maintainer of lean-media, Joschi Kuphal, provides the complete corresponding source code of every part of this image under the GPL or the LGPL, pngquant with the Rust crates it was built with included, for at least three years after the last distribution of the image version, at no charge beyond the cost of providing it. Requests go to the issue tracker at <https://code.tollwerk.net/joschi-kuphal/lean-media/-/issues> and name the image version.

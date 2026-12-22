@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://code.tollwerk.net/joschi-kuphal/lean-media/docs/info.schema.json",
+  "title": "lean-media info document",
+  "description": "Everything lean-media knows about one medium, as returned by \"lean-media info\" and GET /media/{sha256}.",
+  "type": "object",
+  "required": ["sha256", "file", "analysis", "results"],
+  "additionalProperties": false,
+  "properties": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object",
+      "required": ["name", "mime", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "mime": {"type": "string"},
+        "bytes": {"type": "integer", "minimum": 0}
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "required": ["kind", "format"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["photo", "graphic", "animation", "vector", "video", "audio"]},
+        "format": {"enum": ["jpeg", "png", "gif", "webp", "avif", "jxl", "svg", "mp4", "matroska", "ogg", "mp3", "wav"]},
+        "width": {"type": "integer", "minimum": 0},
+        "height": {"type": "integer", "minimum": 0},
+        "frames": {"type": "integer", "minimum": 0},
+        "bitDepth": {"type": "integer", "minimum": 0},
+        "colorSpace": {"enum": ["rgb", "gray", "cmyk"]},
+        "iccProfile": {"type": "string"},
+        "transparency": {"type": "boolean"},
+        "colors": {"type": "string", "description": "the number of colors up to 256, else \">256\""},
+        "animated": {"type": "boolean"},
+        "viewBox": {"type": "string"},
+        "metadata": {
+          "type": "object",
+          "required": ["exif", "xmp", "gps"],
+          "additionalProperties": false,
+          "properties": {
+            "exif": {"type": "boolean"},
+            "xmp": {"type": "boolean"},
+            "gps": {"type": "boolean"},
+            "orientation": {"type": "integer", "minimum": 1, "maximum": 8}
+          }
+        },
+        "container": {"type": "string"},
+        "duration": {"type": "number", "minimum": 0},
+        "bitRate": {"type": "integer", "minimum": 0},
+        "index": {"enum": ["front", "end", "none"]},
+        "streams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "codec"],
+            "additionalProperties": false,
+            "properties": {
+              "type": {"enum": ["video", "audio"]},
+              "codec": {"type": "string"},
+              "width": {"type": "integer", "minimum": 0},
+              "height": {"type": "integer", "minimum": 0},
+              "frameRate": {"type": "number", "minimum": 0},
+              "sampleRate": {"type": "integer", "minimum": 0},
+              "channels": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["recipe", "created", "errors"],
+        "additionalProperties": false,
+        "properties": {
+          "recipe": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "created": {"type": "string", "format": "date-time"},
+          "target": {
+            "type": "object",
+            "required": ["measure", "source"],
+            "additionalProperties": false,
+            "properties": {
+              "measure": {"const": "ssimulacra2"},
+              "source": {"enum": ["jpeg-q85-reference", "graphic-default", "recipe"]},
+              "score": {"type": "number"}
+            }
+          },
+          "renditions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["crop", "width", "height", "fallback", "variants", "rejected"],
+              "additionalProperties": false,
+              "properties": {
+                "crop": {"type": "string"},
+                "width": {"type": "integer", "minimum": 1},
+                "height": {"type": "integer", "minimum": 1},
+                "target": {"type": "number"},
+                "fallback": {"$ref": "#/$defs/encoding"},
+                "variants": {"type": "array", "items": {"$ref": "#/$defs/encoding"}},
+                "rejected": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["format", "reason"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "format": {"type": "string"},
+                      "bytes": {"type": "integer", "minimum": 0},
+                      "score": {"type": "number"},
+                      "reason": {"enum": ["larger than fallback", "larger than another candidate of the same format", "target not reached", "tool failed"]}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "preview": {
+            "type": "object",
+            "required": ["file", "bytes", "shapes"],
+            "additionalProperties": false,
+            "properties": {
+              "file": {"type": "string"},
+              "bytes": {"type": "integer", "minimum": 0},
+              "shapes": {"type": "integer", "minimum": 0}
+            }
+          },
+          "vector": {"$ref": "#/$defs/encoding"},
+          "faststart": {"$ref": "#/$defs/encoding"},
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["tool", "code", "message"],
+              "additionalProperties": false,
+              "properties": {
+                "tool": {"type": "string"},
+                "code": {"type": "integer"},
+                "message": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "encoding": {
+      "type": "object",
+      "required": ["file", "format", "tool", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "file": {"type": "string"},
+        "format": {"type": "string"},
+        "tool": {"type": "string", "description": "the tool and its version"},
+        "setting": {"type": "string", "description": "q<n> for a quality, lossless or palette"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "score": {"type": "number"}
+      }
+    }
+  }
+}
