@@ -14,7 +14,7 @@ All notable changes to this project are documented in this file. The format foll
 - Container image with every tool, built from pinned sources, with the license texts and sources of its parts in `/usr/share/licenses`.
 - Integration tests that run the real tools in the image.
 - Pipeline that builds the image, runs the integration tests in it and sends its SBOM to Dependency-Track.
-- `DELETE /media/{sha256}/results/{recipe}` for the caller to delete a fetched result; whatever nobody deletes goes after 24 hours.
+- `DELETE /media/{sha256}/results/{recipe}` for the caller to delete a fetched result; data nobody deletes goes after 24 hours.
 - Animations in PNG, WebP, AVIF and JPEG XL stay unchanged, like animated GIF.
 - A CycloneDX file in the image names libjxl, libvips and FFmpeg for the SBOM; the image holds the license text of every part.
 

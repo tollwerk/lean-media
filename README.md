@@ -31,7 +31,7 @@ curl --output photo-640.avif http://localhost:8080/media/<sha256>/files/<recipe>
 curl --request DELETE http://localhost:8080/media/<sha256>/results/<recipe>
 ```
 
-Whatever the caller does not delete goes 24 hours after its job ended.
+Data the caller does not delete goes 24 hours after its job ended.
 
 `lean-media tools` lists every tool with its version and checks that it runs; `GET /health` answers 503 while a tool fails.
 

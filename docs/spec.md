@@ -117,7 +117,7 @@ All bodies are JSON. The service accepts no uploads: a request names a file belo
 
 ### Retention
 
-The store keeps data only as long as the caller needs it. The caller fetches the files of a result and then deletes it with `DELETE`. Whatever nobody deletes goes 24 hours after the end of its job: the finished job, the result with its files and the analysis of a medium without results. A job that returns a stored result starts its 24 hours again. The service checks at its start and every hour. Working directories go at the end of every job, also after an error; those of an ended process go at the next start of `serve`.
+The store keeps data only as long as the caller needs it. The caller fetches the files of a result and then deletes it with `DELETE`. Data nobody deletes goes 24 hours after the end of its job: the finished job, the result with its files and the analysis of a medium without results. A job that returns a stored result starts its 24 hours again. The service checks at its start and every hour. Working directories go at the end of every job, also after an error; those of an ended process go at the next start of `serve`.
 
 ## Info document
 
@@ -217,7 +217,7 @@ Approved by the maintainer on 22 December 2026:
 - Animations in PNG, WebP, AVIF and JPEG XL stay unchanged like an animated GIF: one rendition, the input as fallback, no variants, no preview.
 - Renditions with an edge under 8 pixels get only the fallback, without measurement (see Quality target).
 - The image holds the license text of every part, the Alpine packages and the Rust crates of oxipng and pngquant included, and the texts of GPL-2.0, GPL-3.0 and LGPL-2.1.
-- The store keeps nothing longer than needed: the caller deletes a fetched result, and whatever nobody deletes goes after 24 hours (see Retention).
+- The store keeps nothing longer than needed: the caller deletes a fetched result, and data nobody deletes goes after 24 hours (see Retention).
 
 Provisional, 22 December 2026, to be confirmed by the maintainer:
 
