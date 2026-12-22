@@ -155,13 +155,14 @@ func (j *job) wantsPreview() bool {
 }
 
 // target returns the quality target of the job; a reference target gets its
-// score per rendition.
+// score per rendition. The target of a recipe applies to photos: text and lines
+// of a graphic keep their own.
 func (j *job) target() *report.Target {
 	switch {
-	case j.recipe.Target != nil:
-		return &report.Target{Measure: measure, Source: sourceRecipe, Score: *j.recipe.Target}
 	case j.medium.Analysis.Kind == report.KindGraphic:
 		return &report.Target{Measure: measure, Source: sourceDefault, Score: graphicTarget}
+	case j.recipe.Target != nil:
+		return &report.Target{Measure: measure, Source: sourceRecipe, Score: *j.recipe.Target}
 	default:
 		return &report.Target{Measure: measure, Source: sourceReference}
 	}
@@ -225,9 +226,6 @@ func (j *job) rendition(ctx context.Context, cropFile, cropName string, width in
 	var target float64
 	if j.medium.Analysis.Kind == report.KindGraphic {
 		target = graphicTarget
-		if j.recipe.Target != nil {
-			target = *j.recipe.Target
-		}
 		fallback, cands, r.Rejected, err = j.graphic(ctx, source, base, target)
 	} else {
 		fallback, cands, r.Rejected, target, err = j.photo(ctx, source, base)

@@ -227,6 +227,18 @@ func TestGraphicKeepsTheSmallestCandidateOfEachFormat(t *testing.T) {
 	}
 }
 
+func TestATargetFromTheRecipeLeavesGraphicsAtTheirOwn(t *testing.T) {
+	box := newToolbox(400, 300)
+	r := read(t, `{"target":60,"preview":false}`)
+	result, err := optimizer(t, box.script()).Optimize(context.Background(), medium(t, report.KindGraphic, analyze.FormatPNG, true), r, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Target.Score != 90 || result.Target.Source != "graphic-default" {
+		t.Fatalf("target = %+v", *result.Target)
+	}
+}
+
 func TestGraphicPaletteFailuresAndSizes(t *testing.T) {
 	box := newToolbox(400, 300)
 	s := box.script().On("pngquant", runtest.Fail(99, "too few colors"))

@@ -50,7 +50,7 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 - **Default target for photos:** the score of the same rendition encoded as JPEG with libjpeg-turbo at quality 85, the output of TYPO3 and most CMS. lean-media computes this reference for every rendition.
 - **Default target for graphics:** a fixed score of 90 (provisional; to be measured on the graphics of tollwerk.de before release). Lossless candidates always reach it.
 - **Search:** for each lossy candidate a bisection over the quality setting of the encoder finds the lowest setting that reaches the target.
-- A recipe may set its own target score.
+- A recipe may set its own target score for photos. Graphics keep theirs, as their text and lines show every loss.
 - **Small renditions:** SSIMULACRA 2 needs at least 8 × 8 pixels. A rendition with an edge under 8 pixels gets only its fallback, without measurement: a photo as JPEG with jpegli at quality 85, a graphic losslessly with oxipng. Every candidate format of the recipe is rejected as `too small to measure`.
 
 ## Recipe
@@ -69,7 +69,7 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 - **Crops** are relative to the image (0 to 1), as TYPO3 stores them. Each crop has a name unique in the recipe.
 - **Widths** in pixels. A width above the width of the crop is skipped unless `upscale` is true; the full width of the crop is always produced as well.
 - **Formats** limit the candidates (`jxl`, `avif`, `webp`, `png8`); the default is all of them. The fallback is always produced.
-- **Target** overrides the default quality target.
+- **Target** overrides the default quality target of photos.
 - **Preview** asks for the preview of a photo or an opaque graphic; the default is true.
 - Two recipes with the same values are the same recipe: lean-media identifies a recipe by the SHA-256 of its normalized form, with sorted widths and formats. Missing and empty widths are the same.
 
@@ -159,7 +159,7 @@ The store keeps data only as long as the caller needs it. The caller fetches the
 ```
 
 - `variants` are ordered by `bytes`, smallest first, with at most one per format. The caller lists them in this order in a `picture` element, followed by the fallback.
-- With the reference target of photos, each rendition carries the score of its own JPEG reference as `target`; a fixed target, from the recipe or the default for graphics, stands in `results[].target.score`.
+- With the reference target of photos, each rendition carries the score of its own JPEG reference as `target`; a fixed target, from the recipe for photos or the default for graphics, stands in `results[].target.score`.
 - `colorSpace` is the color model of the input: `rgb`, `gray` or `cmyk`. `iccProfile` is the description of an embedded profile.
 - `errors` lists every failed tool call with the tool, its exit code and the last lines of its error output. A failed candidate never fails the job; a failed fallback does.
 - For video and audio, `analysis` holds container, duration, bit rate and streams with codec, size, frame rate, sample rate and channels; for the MP4 family also `index` (`front`, `end` or `none`). `results` then holds the faststart file as `faststart` if one was needed; it keeps the extension `.mp4`, `.m4v`, `.m4a` or `.mov` of the input, any other becomes `.mp4`. A vector graphic has its SVGO result as `vector`, an animation one rendition whose fallback is the unchanged input in its own format.
