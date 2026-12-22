@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -33,8 +32,9 @@ type probe struct {
 	} `json:"streams"`
 }
 
-// media analyzes a video or audio file with ffprobe.
-func (a *Analyzer) media(ctx context.Context, path, format string) (report.Analysis, error) {
+// media analyzes a video or audio file with ffprobe; lean-media reads the
+// boxes of MP4 itself from the opened file.
+func (a *Analyzer) media(ctx context.Context, path string, f *os.File, format string) (report.Analysis, error) {
 	out, err := a.Runner.Run(ctx, "ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path)
 	if err != nil {
 		return report.Analysis{}, fmt.Errorf("probe: %w", err)
@@ -65,7 +65,7 @@ func (a *Analyzer) media(ctx context.Context, path, format string) (report.Analy
 		result.Streams = append(result.Streams, stream)
 	}
 	if format == FormatMP4 {
-		result.Index, err = indexPosition(path)
+		result.Index, err = indexPosition(f)
 		if err != nil {
 			return report.Analysis{}, err
 		}
@@ -92,20 +92,18 @@ func rate(value string) float64 {
 	return float64(int(n/d*1000+0.5)) / 1000
 }
 
-func indexPosition(path string) (string, error) {
-	f, err := os.Open(filepath.Clean(path))
-	if err != nil {
-		return "", fmt.Errorf("open: %w", err)
-	}
-	defer func() { _ = f.Close() }()
+// indexPosition reads the position of the index; broken boxes after it do
+// not matter, since players read the file the same way.
+func indexPosition(f *os.File) (string, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return "", fmt.Errorf("stat: %w", err)
 	}
 	boxes, err := mp4.Boxes(f, info.Size())
-	if err != nil {
+	position := mp4.IndexPosition(boxes)
+	if err != nil && position == mp4.None {
 		return "", fmt.Errorf("read boxes: %w", err)
 	}
 
-	return string(mp4.IndexPosition(boxes)), nil
+	return string(position), nil
 }

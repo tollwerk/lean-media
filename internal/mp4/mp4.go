@@ -27,6 +27,8 @@ const (
 	fullBoxHeader   = 4
 	// maxIndexSize bounds the index read into memory.
 	maxIndexSize = 256 << 20
+	// maxBoxes bounds the top-level boxes; fragmented files have one pair per fragment.
+	maxBoxes = 100_000
 )
 
 // Errors of Faststart.
@@ -45,13 +47,17 @@ type Box struct {
 	Size   int64
 }
 
-// Boxes lists the top-level boxes of a file of the given size.
+// Boxes lists the top-level boxes of a file of the given size. On a broken
+// box it returns the boxes before it together with the error.
 func Boxes(r io.ReaderAt, size int64) ([]Box, error) {
 	var boxes []Box
 	for offset := int64(0); offset < size; {
+		if len(boxes) == maxBoxes {
+			return boxes, fmt.Errorf("%w: more than %d boxes", ErrMalformed, maxBoxes)
+		}
 		box, err := readHeader(r, offset, size)
 		if err != nil {
-			return nil, err
+			return boxes, err
 		}
 		boxes = append(boxes, box)
 		offset += box.Size
@@ -108,10 +114,11 @@ func IndexPosition(boxes []Box) Position {
 }
 
 // Faststart writes the file with its index moved in front of the first media
-// data and every chunk offset adjusted. The media data is copied unchanged.
+// data and every chunk offset adjusted. The media data is copied unchanged,
+// and so are bytes after the last box that form no box.
 func Faststart(r io.ReaderAt, size int64, w io.Writer) error {
 	boxes, err := Boxes(r, size)
-	if err != nil {
+	if err != nil && IndexPosition(boxes) == None {
 		return err
 	}
 	switch IndexPosition(boxes) {
@@ -147,7 +154,7 @@ func Faststart(r io.ReaderAt, size int64, w io.Writer) error {
 		return fmt.Errorf("%w: index without a size", ErrMalformed)
 	}
 	shift := shiftFunc(boxes[firstData].Offset, index.Offset, index.Size)
-	if err := patch(data, headerLength(data), shift); err != nil {
+	if err := patch(data, headerLength(data), "moov", shift); err != nil {
 		return err
 	}
 
@@ -162,6 +169,12 @@ func Faststart(r io.ReaderAt, size int64, w io.Writer) error {
 		}
 		if _, err := io.Copy(w, io.NewSectionReader(r, b.Offset, b.Size)); err != nil {
 			return fmt.Errorf("mp4: copy %s: %w", b.Type, err)
+		}
+	}
+	last := boxes[len(boxes)-1]
+	if tail := last.Offset + last.Size; tail < size {
+		if _, err := io.Copy(w, io.NewSectionReader(r, tail, size-tail)); err != nil {
+			return fmt.Errorf("mp4: copy trailing bytes: %w", err)
 		}
 	}
 
@@ -200,11 +213,13 @@ func headerLength(b []byte) int {
 	return headerSize
 }
 
-// containers are the boxes on the way from moov to the chunk offset tables.
-var containers = map[string]bool{"moov": true, "trak": true, "mdia": true, "minf": true, "stbl": true}
+// children maps each box on the way from moov to the chunk offset tables to
+// the container below it; only this path is walked, so nesting stays five deep.
+var children = map[string]string{"moov": "trak", "trak": "mdia", "mdia": "minf", "minf": "stbl"}
 
-// patch walks the children of a container box held in b, starting after its header.
-func patch(b []byte, start int, shift func(uint64) uint64) error {
+// patch walks the children of the container box of type parent held in b,
+// starting after its header.
+func patch(b []byte, start int, parent string, shift func(uint64) uint64) error {
 	for pos := start; pos < len(b); {
 		if len(b)-pos < headerSize {
 			return fmt.Errorf("%w: truncated child box", ErrMalformed)
@@ -231,11 +246,11 @@ func patch(b []byte, start int, shift func(uint64) uint64) error {
 		switch {
 		case kind == "cmov":
 			err = ErrCompressedIndex
-		case containers[kind]:
-			err = patch(box, head, shift)
-		case kind == "stco":
+		case kind == children[parent]:
+			err = patch(box, head, kind, shift)
+		case parent == "stbl" && kind == "stco":
 			err = patchTable(box[head:], 4, shift)
-		case kind == "co64":
+		case parent == "stbl" && kind == "co64":
 			err = patchTable(box[head:], 8, shift)
 		}
 		if err != nil {

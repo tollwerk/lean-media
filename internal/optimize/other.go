@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/mp4"
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
 )
@@ -99,9 +100,9 @@ const vectorFile = "optimized.svg"
 // does not shrink it.
 func (j *job) vector(ctx context.Context) (*report.Encoding, error) {
 	minified := j.path(vectorFile)
-	file := j.medium.Path
+	file := j.medium.Input()
 	tool := Self
-	if err := j.call(ctx, "svgo", "--multipass", "--quiet", "--input", j.medium.Path, "--output", minified); err != nil {
+	if err := j.call(ctx, "svgo", "--multipass", "--quiet", "--input", file, "--output", minified); err != nil {
 		j.fail(err)
 	} else if n := size(minified); n > 0 && n < j.medium.File.Bytes {
 		file, tool = minified, "svgo"
@@ -114,49 +115,71 @@ func (j *job) vector(ctx context.Context) (*report.Encoding, error) {
 	return &report.Encoding{File: vectorFile, Format: formatSVG, Tool: j.o.tool(tool), Bytes: n}, nil
 }
 
-// animation keeps an animated GIF unchanged as the fallback of one rendition.
+// animationExtensions name the files of animations by their format.
+var animationExtensions = map[string]string{
+	analyze.FormatGIF: "gif", analyze.FormatPNG: "png", analyze.FormatWebP: "webp",
+	analyze.FormatAVIF: "avif", analyze.FormatJXL: "jxl",
+}
+
+// animation keeps an animation unchanged as the fallback of one rendition.
 func (j *job) animation() ([]report.Rendition, error) {
 	a := j.medium.Analysis
-	name := "default-" + strconv.Itoa(a.Width) + ".gif"
-	n, err := j.keep(j.medium.Path, name)
+	ext, ok := animationExtensions[a.Format]
+	if !ok {
+		return nil, fmt.Errorf("no animation in %s", a.Format)
+	}
+	name := "default-" + strconv.Itoa(a.Width) + "." + ext
+	n, err := j.keep(j.medium.Input(), name)
 	if err != nil {
 		return nil, err
 	}
 
 	return []report.Rendition{{
 		Crop: "default", Width: a.Width, Height: a.Height,
-		Fallback: report.Encoding{File: name, Format: formatGIF, Tool: j.o.tool(Self), Bytes: n},
+		Fallback: report.Encoding{File: name, Format: a.Format, Tool: j.o.tool(Self), Bytes: n},
 		Variants: []report.Encoding{}, Rejected: []report.Rejected{},
 	}}, nil
 }
+
+// faststartExtensions are the extensions a faststart copy keeps; any other
+// becomes .mp4, so the name stays fetchable.
+var faststartExtensions = map[string]bool{".mp4": true, ".m4v": true, ".m4a": true, ".mov": true}
 
 // faststart writes an MP4 with its index at the end as a copy with the index in front.
 func (j *job) faststart() (*report.Encoding, error) {
 	if j.medium.Analysis.Index != string(mp4.End) {
 		return nil, nil
 	}
-	name := "faststart" + strings.ToLower(filepath.Ext(j.medium.File.Name))
+	ext := strings.ToLower(filepath.Ext(j.medium.File.Name))
+	if !faststartExtensions[ext] {
+		ext = ".mp4"
+	}
+	name := "faststart" + ext
 	out := filepath.Join(j.out.Name(), name)
 	if err := j.notInput(name); err != nil {
 		return nil, err
 	}
-	if err := Faststart(j.medium.Path, out); err != nil {
+	src := j.medium.Opened()
+	if src == nil {
+		f, err := analyze.OpenFile(j.medium.Path)
+		if err != nil {
+			return nil, fmt.Errorf("faststart: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		src = f
+	}
+	if err := Faststart(src, out); err != nil {
 		return nil, err
 	}
 
 	return &report.Encoding{File: name, Format: j.medium.Analysis.Format, Tool: j.o.tool(Self), Bytes: size(out)}, nil
 }
 
-// Faststart writes the file at in with its index moved to the front into out.
-// It writes a temporary file next to out and renames it, so out stays as it
-// was unless the whole file is written.
-func Faststart(in, out string) (err error) {
+// Faststart writes the opened file src with its index moved to the front
+// into out. It writes a temporary file next to out and renames it, so out
+// stays as it was unless the whole file is written.
+func Faststart(src *os.File, out string) (err error) {
 	out = filepath.Clean(out)
-	src, err := os.Open(filepath.Clean(in))
-	if err != nil {
-		return fmt.Errorf("faststart: %w", err)
-	}
-	defer func() { _ = src.Close() }()
 	info, err := src.Stat()
 	if err != nil {
 		return fmt.Errorf("faststart: %w", err)

@@ -25,6 +25,7 @@ func (s *Service) Handler(statuses []tools.Status) http.Handler {
 	mux.HandleFunc("GET /jobs/{id}", s.getJob)
 	mux.HandleFunc("GET /media/{sha256}", s.getMedium)
 	mux.HandleFunc("GET /media/{sha256}/files/{recipe}/{file}", s.getFile)
+	mux.HandleFunc("DELETE /media/{sha256}/results/{recipe}", s.deleteResult)
 	mux.HandleFunc("GET /tools", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, statuses)
 	})
@@ -58,9 +59,13 @@ func (s *Service) postJob(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		writeJSON(w, http.StatusAccepted, j)
 	case errors.Is(err, ErrForbidden):
-		writeError(w, http.StatusForbidden, err.Error())
+		// one answer whatever the reason, so it reveals nothing outside the roots
+		s.Log.Info("job refused", "error", err)
+		writeError(w, http.StatusForbidden, ErrForbidden.Error())
 	case errors.Is(err, fs.ErrNotExist):
 		writeError(w, http.StatusNotFound, "no such file")
+	case errors.Is(err, analyze.ErrNotRegular):
+		writeError(w, http.StatusBadRequest, "path names no regular file")
 	case errors.Is(err, recipe.ErrInvalid):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrQueueFull):
@@ -89,6 +94,14 @@ func (s *Service) getMedium(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, doc)
+}
+
+func (s *Service) deleteResult(w http.ResponseWriter, r *http.Request) {
+	if err := s.Delete(r.PathValue("sha256"), r.PathValue("recipe")); err != nil {
+		s.notFound(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Service) getFile(w http.ResponseWriter, r *http.Request) {

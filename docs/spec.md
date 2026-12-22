@@ -27,9 +27,9 @@ lean-media analyzes a medium (image, vector graphic, video, audio) and produces 
 | Rendition | one crop at one width |
 | Candidate | one encoding of a rendition in one format and setting |
 | Variant | a candidate that won: smaller than the fallback and at or above the quality target |
-| Fallback | the rendition in the format every browser shows (JPEG, PNG, GIF or SVG), itself optimized |
+| Fallback | the rendition in the format every browser shows (JPEG, PNG, GIF or SVG), itself optimized; for an animation the unchanged input |
 | Preview | a small SVG made of geometric shapes that stands in for an image while it loads |
-| Store | the directory where lean-media keeps analyses, results and files |
+| Store | the directory where lean-media keeps analyses, results and files until the caller has fetched them |
 
 ## Media and what lean-media does with them
 
@@ -37,12 +37,12 @@ lean-media analyzes a medium (image, vector graphic, video, audio) and produces 
 | --- | --- | --- | --- | --- |
 | Photo | JPEG always; PNG, WebP, AVIF, JPEG XL without transparency and with more than 256 colors | JPEG with jpegli | AVIF, JPEG XL, WebP (lossy) | yes |
 | Graphic | PNG, GIF (single frame), WebP, AVIF, JPEG XL with transparency or at most 256 colors | PNG with oxipng, or PNG8 with pngquant if it reaches the target | AVIF, JPEG XL lossless and lossy, WebP lossless and lossy, PNG8 | only without transparency |
-| Animation | GIF with several frames | the GIF unchanged | none | no |
+| Animation | GIF, PNG (APNG), WebP, AVIF (image sequence) and JPEG XL with several frames | the input unchanged | none | no |
 | Vector graphic | SVG | SVG with SVGO; the input unchanged if SVGO fails or does not shrink it | none | no |
 | Video | MP4, MOV, M4V, WebM, OGV | none | MP4 family: the file with its index (`moov`) moved to the front, if it is at the end | no |
 | Audio | MP3, M4A, OGG, WAV | none | M4A: as for MP4 | no |
 
-A photo with transparency counts as a graphic. A single transparent pixel counts as transparency. A JPEG is always a photo: it has no transparency, and a black-and-white photo has at most 256 shades of gray.
+A photo with transparency counts as a graphic. A single transparent pixel counts as transparency. A JPEG is always a photo: it has no transparency, and a black-and-white photo has at most 256 shades of gray. HEIC and the other image formats of the HEIF family are not supported.
 
 ## Quality target
 
@@ -51,6 +51,7 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 - **Default target for graphics:** a fixed score of 90 (provisional; to be measured on the graphics of tollwerk.de before release). Lossless candidates always reach it.
 - **Search:** for each lossy candidate a bisection over the quality setting of the encoder finds the lowest setting that reaches the target.
 - A recipe may set its own target score.
+- **Small renditions:** SSIMULACRA 2 needs at least 8 × 8 pixels. A rendition with an edge under 8 pixels gets only its fallback, without measurement: a photo as JPEG with jpegli at quality 85, a graphic losslessly with oxipng. Every candidate format of the recipe is rejected as `too small to measure`.
 
 ## Recipe
 
@@ -70,7 +71,7 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 - **Formats** limit the candidates (`jxl`, `avif`, `webp`, `png8`); the default is all of them. The fallback is always produced.
 - **Target** overrides the default quality target.
 - **Preview** asks for the preview of a photo or an opaque graphic; the default is true.
-- Two recipes with the same values are the same recipe: lean-media identifies a recipe by the SHA-256 of its normalized form, with sorted widths and formats.
+- Two recipes with the same values are the same recipe: lean-media identifies a recipe by the SHA-256 of its normalized form, with sorted widths and formats. Missing and empty widths are the same.
 
 ## Command line
 
@@ -88,9 +89,9 @@ lean-media tools                        print every tool with its version and a 
 lean-media version
 ```
 
-Common options: `--store <dir>` (default `./.lean-media`), `--workers <n>` (default: number of CPUs), `--timeout <duration>` per tool call (default 5m), and the limits `--max-pixels`, `--max-bytes` and `--max-duration`. Every common option and the options `--listen` and `--root` of `serve` have an environment variable `LEAN_MEDIA_<NAME>`, for example `LEAN_MEDIA_MAX_PIXELS`; several roots are separated by `:`. An invalid value or an empty root is wrong usage.
+Common options: `--store <dir>` (default `./.lean-media`), `--workers <n>` (default: number of CPUs), `--timeout <duration>` per tool call (default 5m), and the limits `--max-pixels`, `--max-bytes` and `--max-duration`. For `--workers` 0 means the number of CPUs; for `--timeout` and the limits 0 means no limit. Every common option and the options `--listen` and `--root` of `serve` have an environment variable `LEAN_MEDIA_<NAME>`, for example `LEAN_MEDIA_MAX_PIXELS`; several roots are separated by `:`. An invalid or negative value or an empty root is wrong usage.
 
-`faststart` writes nothing and ends with 0 when the index already lies at the front.
+Paths may be relative to the current directory. `faststart` keeps `--max-bytes`. It writes nothing and ends with 0 when the index already lies at the front.
 
 Exit codes: 0 success, 1 the medium could not be processed, 2 wrong usage, 3 a required tool is missing or failed its self-test. `optimize` runs the self-test of every tool before it starts.
 
@@ -104,13 +105,19 @@ All bodies are JSON. The service accepts no uploads: a request names a file belo
 | `GET /jobs/{id}` | state of a job: `queued`, `running`, `done`, `failed` |
 | `GET /media/{sha256}` | the same document as `lean-media info` |
 | `GET /media/{sha256}/files/{recipe}/{file}` | one produced file of a result; file names repeat across recipes |
+| `DELETE /media/{sha256}/results/{recipe}` | the caller has fetched the files: delete the result with its files and finished jobs, and the analysis of the medium once it has no result left; `204`, or `404` for an unknown result |
 | `GET /tools` | the same document as `lean-media tools` |
 | `GET /health` | `200` when every tool passed its self-test, else `503` with the failing tools |
 
-- Jobs run in a pool of `--workers`. Queued and running jobs survive a restart: their state lives in the store.
+- Jobs run in a pool of `--workers`. Queued and running jobs survive a restart: their state lives in the store. A job counts its starts as `starts`; a job that the service did not finish in three starts, because the process ended each time, fails. An orderly stop does not count.
 - The same medium with the same recipe is computed once; a second job returns the stored result.
-- Paths are cleaned and must resolve below a root, also after following symbolic links; otherwise `403`, also for a missing file, so the answer reveals nothing about files outside the roots. A job resolves its path again when it starts.
+- Paths are cleaned and must resolve below a root, also after following symbolic links; otherwise `403` with always the same answer, also for a missing file, so it reveals nothing about files outside the roots. A path below a root that names no regular file, such as a directory or a named pipe, is refused with `400`. A job resolves its path again when it starts.
 - A file above `--max-bytes` is refused with `413`. Produced files are served with `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that lets no SVG run scripts.
+- `serve` checks at its start that it can write to the store and ends with exit code 1 otherwise.
+
+### Retention
+
+The store keeps data only as long as the caller needs it. The caller fetches the files of a result and then deletes it with `DELETE`. Whatever nobody deletes goes 24 hours after the end of its job: the finished job, the result with its files and the analysis of a medium without results. A job that returns a stored result starts its 24 hours again. The service checks at its start and every hour. Working directories go at the end of every job, also after an error; those of an ended process go at the next start of `serve`.
 
 ## Info document
 
@@ -155,14 +162,15 @@ All bodies are JSON. The service accepts no uploads: a request names a file belo
 - With the reference target of photos, each rendition carries the score of its own JPEG reference as `target`; a fixed target, from the recipe or the default for graphics, stands in `results[].target.score`.
 - `colorSpace` is the color model of the input: `rgb`, `gray` or `cmyk`. `iccProfile` is the description of an embedded profile.
 - `errors` lists every failed tool call with the tool, its exit code and the last lines of its error output. A failed candidate never fails the job; a failed fallback does.
-- For video and audio, `analysis` holds container, duration, bit rate and streams with codec, size, frame rate, sample rate and channels; for the MP4 family also `index` (`front`, `end` or `none`). `results` then holds the faststart file as `faststart` if one was needed. A vector graphic has its SVGO result as `vector`, an animation one rendition whose fallback is the unchanged GIF.
+- For video and audio, `analysis` holds container, duration, bit rate and streams with codec, size, frame rate, sample rate and channels; for the MP4 family also `index` (`front`, `end` or `none`). `results` then holds the faststart file as `faststart` if one was needed; it keeps the extension `.mp4`, `.m4v`, `.m4a` or `.mov` of the input, any other becomes `.mp4`. A vector graphic has its SVGO result as `vector`, an animation one rendition whose fallback is the unchanged input in its own format.
+- `frames` is the number of frames; it is missing for an animated JPEG XL, whose frames only a decoder counts. `bitDepth` comes from the header of the file; for AVIF and JPEG XL it is missing when the header does not tell it.
 - `metadata` stands for JPEG, PNG and WebP; for the other formats it is missing, because lean-media does not read their metadata.
 - The schema lives in `docs/info.schema.json` and is versioned with the program.
 
 ## Metadata
 
 - Renditions, variants and previews carry no metadata: no EXIF, no XMP, no GPS. Colors are converted to sRGB and the profile is dropped, like TYPO3 does.
-- Files that keep the input or only reorder it keep its metadata, location included: the GIF of an animation, the SVG when SVGO fails or does not shrink it, and the faststart copy.
+- Files that keep the input or only reorder it keep its metadata, location included: an animation, the SVG when SVGO fails or does not shrink it, and the faststart copy.
 - The input keeps everything, location included. No output file ever replaces the input; lean-media refuses an output name that is the input itself.
 
 ## Tools in the image
@@ -187,8 +195,10 @@ Moving the index of an MP4 needs no tool: lean-media rewrites the box order and 
 
 - Images above 100 megapixels, files above 4 GB and media longer than 4 hours are refused (configurable). Images and SVG above 256 MB are refused as well, because lean-media reads them into memory. The size of WebP, AVIF and JPEG XL is read from their header before any decoder runs, and every rendition, also an enlarged one, stays within the pixel limit.
 - Crop names consist of letters, digits, `-` and `_`, start with a letter or digit and have at most 64 characters, so they are safe in file names and URLs.
-- A file that changes while lean-media works on it fails the job, so no result is stored under a hash it does not belong to.
+- A file that changes while lean-media works on it fails the job, so no result is stored under a hash it does not belong to. lean-media opens the input once; it hashes images and vector graphics while it copies them into the working directory, and the tools read only this copy under a fixed name. Video and audio stay in place; lean-media reads their boxes from the opened file and compares size, modification time and change time at the end.
 - Every tool runs without a shell, with fixed arguments, a timeout and the working directory of its job as current and temporary directory.
+- The service opens files through their root, so a link placed after the check cannot lead outside. It does not wait on a named pipe.
+- Two processes may share a store: a result appears complete in one rename.
 - The service binds to the internal network of its host; the image needs no network to work.
 
 ## Decisions
@@ -204,6 +214,10 @@ Approved by the maintainer on 22 December 2026:
 - Grayscale images other than JPEG count as graphics, as the table of kinds says.
 - Produced files are readable by their owner only (mode 0600); the caller fetches them over HTTP or runs as the same user.
 - The default target for graphics stays 90 until it is measured on the graphics of tollwerk.de before release.
+- Animations in PNG, WebP, AVIF and JPEG XL stay unchanged like an animated GIF: one rendition, the input as fallback, no variants, no preview.
+- Renditions with an edge under 8 pixels get only the fallback, without measurement (see Quality target).
+- The image holds the license text of every part, the Alpine packages and the Rust crates of oxipng and pngquant included, and the texts of GPL-2.0, GPL-3.0 and LGPL-2.1.
+- The store keeps nothing longer than needed: the caller deletes a fetched result, and whatever nobody deletes goes after 24 hours (see Retention).
 
 Provisional, 22 December 2026, to be confirmed by the maintainer:
 
@@ -211,3 +225,7 @@ Provisional, 22 December 2026, to be confirmed by the maintainer:
 - A produced file is addressed by recipe and name, because the same name occurs in the results of several recipes.
 - `metadata` is missing for GIF, AVIF and JPEG XL instead of reporting `false`.
 - Environment variables exist for the common options, `--listen` and `--root`, not for `--recipe`, `--width` and `--out`.
+- A CycloneDX file in the image, `/usr/local/share/sbom/built-from-source.cdx.json`, names libjxl, libvips and FFmpeg with version, CPE and purl; the pipeline adds the SBOM cataloger of Syft with a variable, so the SBOM of the image lists them. The guidelines stay unchanged.
+- lean-media copies images and vector graphics into the working directory while it hashes them and lets the tools read only the copy; video and audio, up to 4 GB, stay in place and are checked by their change time.
+- A job that ended the service three times fails, and a path that names no regular file gets `400`.
+- The tag of the image is the commit on branches and the Git tag on tag pipelines.

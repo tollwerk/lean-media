@@ -131,6 +131,10 @@ func (r *Recipe) normalize() {
 		r.Preview = &yes
 	}
 	r.Widths = slices.Compact(sortedCopy(r.Widths))
+	if len(r.Widths) == 0 {
+		// missing and empty widths are the same recipe; null keeps existing hashes
+		r.Widths = nil
+	}
 	r.Formats = slices.Compact(sortedCopy(r.Formats))
 }
 

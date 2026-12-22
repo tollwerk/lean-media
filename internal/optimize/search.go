@@ -23,7 +23,6 @@ const (
 const (
 	formatJPEG = "jpeg"
 	formatPNG  = "png"
-	formatGIF  = "gif"
 	formatSVG  = "svg"
 )
 

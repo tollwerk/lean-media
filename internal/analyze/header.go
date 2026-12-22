@@ -5,6 +5,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+
+	"code.tollwerk.net/joschi-kuphal/lean-media/internal/mp4"
+)
+
+// webpAnimated and webpAlpha are flags of the VP8X header of WebP.
+const (
+	webpAnimated = 0x02
+	webpAlpha    = 0x10
 )
 
 // errNoSize reports a header without readable dimensions.
@@ -19,7 +27,8 @@ func headerSize(format string, data []byte) (width, height int, err error) {
 	case FormatAVIF:
 		width, height = avifSize(data)
 	case FormatJXL:
-		width, height = jxlSize(data)
+		h := jxlHeader(data)
+		width, height = h.width, h.height
 	}
 	if width <= 0 || height <= 0 {
 		return 0, 0, fmt.Errorf("%s: %w", format, errNoSize)
@@ -71,27 +80,138 @@ func avifSize(data []byte) (width, height int) {
 	}
 }
 
-// findBox returns the content of the first top-level box of the given type.
-func findBox(data []byte, kind string) []byte {
-	for pos := 0; pos+8 <= len(data); {
-		size := int(binary.BigEndian.Uint32(data[pos:]))
-		if size < 8 || pos+size > len(data) {
-			return nil
+// findBox returns the content of the first box of the given type in data,
+// which holds a file or the content of a box; further types descend into it.
+func findBox(data []byte, kinds ...string) []byte {
+	// the boxes before a broken one still count
+	boxes, _ := mp4.Boxes(bytes.NewReader(data), int64(len(data)))
+	for _, b := range boxes {
+		if b.Type != kinds[0] {
+			continue
 		}
-		if string(data[pos+4:pos+8]) == kind {
-			return data[pos+8 : pos+size]
+		head := int64(8)
+		if binary.BigEndian.Uint32(data[b.Offset:]) == 1 {
+			head = 16
 		}
-		pos += size
+		content := data[b.Offset+head : b.Offset+b.Size]
+		if len(kinds) == 1 {
+			return content
+		}
+
+		return findBox(content, kinds[1:]...)
 	}
 
 	return nil
 }
 
+// animation returns the animation flag and the number of frames of an
+// image, from its header: acTL in PNG, the VP8X flag in WebP, a sequence in
+// AVIF and the animation header in JPEG XL. GIF counts its frames when it is
+// decoded. The number is 0 when only a decoder could count the frames.
+func animation(format string, data []byte) (animated bool, frames int) {
+	switch format {
+	case FormatPNG:
+		for pos := pngSignatureSize; pos+12 <= len(data); {
+			length := int(binary.BigEndian.Uint32(data[pos:]))
+			kind := string(data[pos+4 : pos+8])
+			if kind == "IDAT" || length < 0 || pos+12+length > len(data) {
+				break
+			}
+			if kind == "acTL" && length >= 8 {
+				n := int(binary.BigEndian.Uint32(data[pos+8:]))
+				return n > 1, n
+			}
+			pos += 12 + length
+		}
+	case FormatWebP:
+		if len(data) > 20 && string(data[12:16]) == "VP8X" && data[20]&webpAnimated != 0 {
+			return true, webpFrames(data)
+		}
+	case FormatAVIF:
+		if isSequence(data) {
+			if stsz := findBox(data, "moov", "trak", "mdia", "minf", "stbl", "stsz"); len(stsz) >= 12 {
+				n := int(binary.BigEndian.Uint32(stsz[8:]))
+				return n > 1, n
+			}
+		}
+	case FormatJXL:
+		if jxlHeader(data).animated {
+			return true, 0
+		}
+	}
+
+	return false, 1
+}
+
+// webpFrames counts the ANMF chunks of an animated WebP.
+func webpFrames(data []byte) int {
+	frames := 0
+	for pos := 12; pos+8 <= len(data); {
+		length := int(binary.LittleEndian.Uint32(data[pos+4:]))
+		if string(data[pos:pos+4]) == "ANMF" {
+			frames++
+		}
+		pos += 8 + length + length%2
+		if length < 0 {
+			break
+		}
+	}
+
+	return frames
+}
+
+// isSequence is true for an AVIF file with the brand of an image sequence.
+func isSequence(data []byte) bool {
+	ftyp := findBox(data, "ftyp")
+	for i := 0; i+4 <= len(ftyp); i += 4 {
+		if i != 4 && string(ftyp[i:i+4]) == "avis" {
+			return true
+		}
+	}
+
+	return false
+}
+
+// avifDepth reads the bits per channel from the pixi property, else from the
+// AV1 configuration; 0 when neither is there.
+func avifDepth(data []byte) int {
+	meta := findBox(data, "meta")
+	if at := bytes.Index(meta, []byte("pixi")); at >= 0 && at+10 <= len(meta) && meta[at+8] > 0 {
+		return int(meta[at+9])
+	}
+	if at := bytes.Index(meta, []byte("av1C")); at >= 0 && at+7 <= len(meta) {
+		switch flags := meta[at+6]; {
+		case flags&0x40 != 0 && flags&0x20 != 0:
+			return 12
+		case flags&0x40 != 0:
+			return 10
+		default:
+			return 8
+		}
+	}
+
+	return 0
+}
+
+// bitReader reads bits starting with the least significant bit of each byte.
+type bitReader struct {
+	data  []byte
+	pos   int
+	short bool
+}
+
 // jxlRatios are the aspect ratios of the JPEG XL size header, index 1 to 7.
 var jxlRatios = [8][2]int{{}, {1, 1}, {12, 10}, {4, 3}, {3, 2}, {16, 9}, {5, 4}, {2, 1}}
 
-// jxlSize reads the size header of a JPEG XL codestream, bare or in a container.
-func jxlSize(data []byte) (width, height int) {
+// jxlFacts are the values lean-media reads from a JPEG XL codestream header.
+type jxlFacts struct {
+	width, height, depth int
+	animated             bool
+}
+
+// jxlHeader reads the size header and the start of the image metadata of a
+// JPEG XL codestream, bare or in a container; zero values if it cannot.
+func jxlHeader(data []byte) jxlFacts {
 	code := data
 	if !bytes.HasPrefix(code, []byte{0xFF, 0x0A}) {
 		code = findBox(data, "jxlc")
@@ -101,17 +221,56 @@ func jxlSize(data []byte) (width, height int) {
 			}
 		}
 		if !bytes.HasPrefix(code, []byte{0xFF, 0x0A}) {
-			return 0, 0
+			return jxlFacts{}
 		}
 	}
 	r := bitReader{data: code[2:]}
+	f := jxlFacts{depth: 8}
+	f.width, f.height = r.size(false)
+	if r.bits(1) == 0 { // not all default
+		if r.bits(1) == 1 { // extra fields
+			r.bits(3) // orientation
+			if r.bits(1) == 1 {
+				r.size(false) // intrinsic size
+			}
+			if r.bits(1) == 1 {
+				r.size(true) // preview
+			}
+			if f.animated = r.bits(1) == 1; f.animated {
+				r.u32([4][2]int{{0, 100}, {0, 1000}, {10, 1}, {30, 1}}) // ticks per second
+				r.u32([4][2]int{{0, 1}, {0, 1001}, {8, 1}, {10, 1}})
+				r.u32([4][2]int{{0, 0}, {3, 0}, {16, 0}, {32, 0}}) // loops
+				r.bits(1)                                          // timecodes
+			}
+		}
+		if r.bits(1) == 0 {
+			f.depth = r.u32([4][2]int{{0, 8}, {0, 10}, {0, 12}, {6, 1}})
+		} else {
+			f.depth = r.u32([4][2]int{{0, 32}, {0, 16}, {0, 24}, {6, 1}})
+		}
+	}
+	if r.short {
+		return jxlFacts{}
+	}
+
+	return f
+}
+
+// size reads a size header, or with preview a preview header, and returns
+// width and height.
+func (r *bitReader) size(preview bool) (width, height int) {
 	small := r.bits(1) == 1
 	dimension := func() int {
-		if small {
+		switch {
+		case preview && small:
+			return r.u32([4][2]int{{0, 16}, {0, 32}, {5, 1}, {9, 33}}) * 8
+		case preview:
+			return r.u32([4][2]int{{6, 1}, {8, 65}, {10, 321}, {12, 1345}})
+		case small:
 			return (r.bits(5) + 1) * 8
+		default:
+			return r.u32([4][2]int{{9, 1}, {13, 1}, {18, 1}, {30, 1}})
 		}
-
-		return r.bits([4]int{9, 13, 18, 30}[r.bits(2)]) + 1
 	}
 	height = dimension()
 	ratio := r.bits(3)
@@ -120,18 +279,16 @@ func jxlSize(data []byte) (width, height int) {
 	} else {
 		width = height * jxlRatios[ratio][0] / jxlRatios[ratio][1]
 	}
-	if r.short {
-		return 0, 0
-	}
 
 	return width, height
 }
 
-// bitReader reads bits starting with the least significant bit of each byte.
-type bitReader struct {
-	data  []byte
-	pos   int
-	short bool
+// u32 reads a U32 field: a selector of two bits picks the number of bits and
+// the offset of the value.
+func (r *bitReader) u32(choices [4][2]int) int {
+	c := choices[r.bits(2)]
+
+	return r.bits(c[0]) + c[1]
 }
 
 func (r *bitReader) bits(n int) int {

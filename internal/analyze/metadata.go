@@ -60,6 +60,11 @@ func jpegEmbedded(data []byte) embedded {
 	var e embedded
 	var icc []byte
 	for pos := 2; pos+4 <= len(data) && data[pos] == 0xFF; {
+		if data[pos+1] == 0xFF {
+			// a fill byte: any number of them may precede a marker
+			pos++
+			continue
+		}
 		marker := data[pos+1]
 		if marker == jpegSOS {
 			break
@@ -174,16 +179,23 @@ func exifFacts(tiff []byte) (orientation int, gps bool) {
 	default:
 		return 0, false
 	}
+	gpsRead := false
 	for _, entry := range ifdEntries(tiff, order, order.Uint32(tiff[4:])) {
 		tag := order.Uint16(entry)
-		switch tag {
-		case tagOrientation:
+		switch {
+		case tag == tagOrientation:
 			if o := int(order.Uint16(entry[8:])); o >= 1 && o <= 8 {
 				orientation = o
 			}
-		case tagGPSIFD:
+		case tag == tagGPSIFD && !gpsRead:
+			// only the first pointer counts: thousands of them to one large
+			// directory would otherwise take billions of steps
+			gpsRead = true
 			for _, g := range ifdEntries(tiff, order, order.Uint32(entry[8:])) {
-				gps = gps || order.Uint16(g) == tagGPSLatitude
+				if order.Uint16(g) == tagGPSLatitude {
+					gps = true
+					break
+				}
 			}
 		}
 	}

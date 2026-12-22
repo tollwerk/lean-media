@@ -18,6 +18,7 @@ import (
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
+	"code.tollwerk.net/joschi-kuphal/lean-media/internal/work"
 )
 
 // Self names lean-media in the tool field of files it writes itself.
@@ -62,19 +63,19 @@ func (o *Optimizer) Optimize(ctx context.Context, m *analyze.Medium, r *recipe.R
 	if err := os.MkdirAll(out, 0o750); err != nil {
 		return report.Result{}, fmt.Errorf("optimize: %w", err)
 	}
-	work, err := os.MkdirTemp("", "lean-media-")
+	dir, err := work.New("", "lean-media-")
 	if err != nil {
 		return report.Result{}, fmt.Errorf("optimize: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(work) }()
-	ctx = run.InDir(ctx, work)
+	defer func() { _ = dir.Close() }()
+	ctx = run.InDir(ctx, dir.Path)
 
 	root, err := os.OpenRoot(out)
 	if err != nil {
 		return report.Result{}, fmt.Errorf("optimize: %w", err)
 	}
 	defer func() { _ = root.Close() }()
-	j := &job{o: o, medium: m, recipe: r, work: work, out: root}
+	j := &job{o: o, medium: m, recipe: r, work: dir.Path, out: root}
 	result := report.Result{Recipe: r.Hash(), Created: time.Now().UTC().Format(time.RFC3339)}
 	switch m.Analysis.Kind {
 	case report.KindPhoto, report.KindGraphic:
@@ -87,6 +88,10 @@ func (o *Optimizer) Optimize(ctx context.Context, m *analyze.Medium, r *recipe.R
 		result.Faststart, err = j.faststart()
 	default:
 		err = fmt.Errorf("unknown kind %q", m.Analysis.Kind)
+	}
+	if err == nil {
+		// the rule holds for every caller: a changed input fails the job
+		err = m.Unchanged()
 	}
 	if err != nil {
 		return report.Result{}, fmt.Errorf("optimize %s: %w", m.File.Name, err)

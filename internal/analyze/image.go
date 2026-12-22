@@ -33,9 +33,10 @@ var decoders = map[string]func(in, out string) (string, []string){
 	FormatJXL:  func(in, out string) (string, []string) { return "djxl", []string{in, out} },
 }
 
-// raster analyzes a raster image held in data.
-func (a *Analyzer) raster(ctx context.Context, path, format string, data []byte) (report.Analysis, error) {
-	result := report.Analysis{Format: format, Frames: 1}
+// raster analyzes a raster image held in data and in the file at path;
+// decoded copies go to dir.
+func (a *Analyzer) raster(ctx context.Context, path, dir, format string, data []byte) (report.Analysis, error) {
+	result := report.Analysis{Format: format}
 	e := readEmbedded(format, data)
 	switch format {
 	case FormatJPEG, FormatPNG, FormatWebP:
@@ -43,28 +44,53 @@ func (a *Analyzer) raster(ctx context.Context, path, format string, data []byte)
 		result.Metadata = metadataOf(e)
 	}
 	result.BitDepth = e.bitDepth
+	switch format {
+	case FormatAVIF:
+		result.BitDepth = avifDepth(data)
+	case FormatJXL:
+		result.BitDepth = jxlHeader(data).depth
+	}
 	result.ICCProfile = iccDescription(e.icc)
+	animated, frames := animation(format, data)
+	result.Frames = frames
+	if animated && format == FormatWebP {
+		// dwebp decodes no animation: the header has to do
+		animatedWebP(&result, data)
+		return result, a.limit(result.Width, result.Height)
+	}
 
-	img, frames, err := a.decode(ctx, path, format, data)
+	img, count, err := a.decode(ctx, path, dir, format, data)
 	if err != nil {
 		return report.Analysis{}, err
 	}
+	if format == FormatGIF {
+		result.Frames, animated = count, count > 1
+	}
 	bounds := img.Bounds()
-	result.Width, result.Height, result.Frames = bounds.Dx(), bounds.Dy(), frames
-	if result.BitDepth == 0 {
+	result.Width, result.Height = bounds.Dx(), bounds.Dy()
+	if result.BitDepth == 0 && format != FormatAVIF && format != FormatJXL {
+		// the decoded PNG of AVIF and JPEG XL knows only 8 and 16 bits
 		result.BitDepth = bitDepth(img)
 	}
 	result.ColorSpace = colorSpace(img)
 	transparent, colors := pixels(img)
 	result.Transparency = &transparent
 	result.Colors = colors
-	result.Kind = rasterKind(format, frames, transparent, colors)
+	result.Kind = rasterKind(format, animated, transparent, colors)
 
 	return result, nil
 }
 
-// decode reads the first frame and counts the frames, within the pixel limit.
-func (a *Analyzer) decode(ctx context.Context, path, format string, data []byte) (image.Image, int, error) {
+// animatedWebP describes an animated WebP from its VP8X header.
+func animatedWebP(result *report.Analysis, data []byte) {
+	result.Kind = report.KindAnimation
+	result.Width, result.Height = webpSize(data)
+	transparent := data[20]&webpAlpha != 0
+	result.Transparency = &transparent
+}
+
+// decode reads the first frame and counts the frames of a GIF, within the pixel limit.
+func (a *Analyzer) decode(ctx context.Context, path, dir, format string, data []byte) (image.Image, int, error) {
 	if toPNG, ok := decoders[format]; ok {
 		width, height, err := headerSize(format, data)
 		if err == nil {
@@ -73,17 +99,13 @@ func (a *Analyzer) decode(ctx context.Context, path, format string, data []byte)
 		if err != nil {
 			return nil, 0, err
 		}
-		dir, err := os.MkdirTemp("", "decode-")
-		if err != nil {
-			return nil, 0, fmt.Errorf("decode %s: %w", format, err)
-		}
-		defer func() { _ = os.RemoveAll(dir) }()
 		out := filepath.Join(dir, "decoded.png")
 		tool, args := toPNG(path, out)
 		if _, err = a.Runner.Run(run.InDir(ctx, dir), tool, args...); err != nil {
 			return nil, 0, fmt.Errorf("decode %s: %w", format, err)
 		}
 		decoded, err := os.ReadFile(filepath.Clean(out))
+		_ = os.Remove(out)
 		if err != nil {
 			return nil, 0, fmt.Errorf("read decoded image: %w", err)
 		}
@@ -172,9 +194,9 @@ func pixels(img image.Image) (transparent bool, colors string) {
 
 // rasterKind sorts a raster image; a JPEG is always a photo, since it has no
 // transparency and its colors say nothing about its content.
-func rasterKind(format string, frames int, transparent bool, colors string) string {
+func rasterKind(format string, animated, transparent bool, colors string) string {
 	switch {
-	case frames > 1:
+	case animated:
 		return report.KindAnimation
 	case format == FormatJPEG:
 		return report.KindPhoto

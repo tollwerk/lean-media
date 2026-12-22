@@ -111,7 +111,7 @@
                       "format": {"type": "string"},
                       "bytes": {"type": "integer", "minimum": 0},
                       "score": {"type": "number"},
-                      "reason": {"enum": ["larger than fallback", "larger than another candidate of the same format", "target not reached", "tool failed"]}
+                      "reason": {"enum": ["larger than fallback", "larger than another candidate of the same format", "target not reached", "tool failed", "too small to measure"]}
                     }
                   }
                 }

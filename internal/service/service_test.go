@@ -92,15 +92,20 @@ func TestProcessStoresTheResultAndReusesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := filepath.Join(s.Store.Dir, "media", m.SHA256, "results", first.Recipe, "result.json")
+	marked := strings.Replace(mustRead(t, stored), first.Created, "marker", 1)
+	if err = os.WriteFile(stored, []byte(marked), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	past := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	if err = os.Chtimes(stored, past, past); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.Process(context.Background(), path, defaults()); err != nil {
-		t.Fatal(err)
+	_, second, err := s.Process(context.Background(), path, defaults())
+	if err != nil || second.Created != "marker" {
+		t.Fatalf("computed twice: %+v, %v", second, err)
 	}
-	if info, statErr := os.Stat(stored); statErr != nil || !info.ModTime().Equal(past) {
-		t.Fatalf("computed twice: %v, %v", info, statErr)
+	if info, statErr := os.Stat(stored); statErr != nil || !info.ModTime().After(past) {
+		t.Fatalf("retention not started again: %v, %v", info, statErr)
 	}
 	doc, err := s.Store.Document(m.SHA256)
 	if err != nil || len(doc.Results) != 1 || doc.Analysis.Frames != 2 {
@@ -118,7 +123,7 @@ func TestProcessStoresTheResultAndReusesIt(t *testing.T) {
 
 func TestProcessReportsAFailingOptimization(t *testing.T) {
 	s, root := newService(t)
-	t.Setenv("TMPDIR", filepath.Join(root, "missing", "dir"))
+	t.Setenv("TMPDIR", animation(t, t.TempDir(), "tmp"))
 	if _, _, err := s.Process(context.Background(), animation(t, root, "a.gif"), defaults()); err == nil {
 		t.Fatal("expected an error")
 	}
@@ -282,8 +287,7 @@ func TestHTTPInterface(t *testing.T) {
 		{"GET", "/media/" + j.SHA256 + "/files/" + j.Recipe + "/result.json", "", "not found", 404},
 		{"GET", "/tools", "", `"version": "0.11.2"`, 200},
 		{"GET", "/health", "", `"ok": true`, 200},
-		{"POST", "/jobs", `{"path":"/etc/passwd"}`, "outside the roots", 403},
-		{"POST", "/jobs", `{"path":"` + root + `/missing.gif"}`, "missing or not below a root", 403},
+		{"POST", "/jobs", `{"path":"` + root + `"}`, "no regular file", 400},
 		{"POST", "/jobs", `{"path":"` + path + `","recipe":{"widths":[0]}}`, "invalid recipe", 400},
 		{"POST", "/jobs", `{"file":"x"}`, "body must be", 400},
 		{"POST", "/jobs", `{}`, "body must be", 400},
@@ -422,4 +426,14 @@ func TestSubmitRefusesAFileAboveTheByteLimit(t *testing.T) {
 	if _, err := s.Submit(animation(t, root, "a.gif"), nil); !errors.Is(err, analyze.ErrTooLarge) {
 		t.Fatalf("got %v", err)
 	}
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(data)
 }

@@ -344,19 +344,36 @@ func TestVideoWithTheIndexAtTheEndGetsAFaststartCopy(t *testing.T) {
 	}
 }
 
+// opened opens a file for Faststart until the test ends.
+func opened(t *testing.T, path string) *os.File {
+	t.Helper()
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+
+	return f
+}
+
 func TestFaststartReportsFileErrors(t *testing.T) {
 	dir := t.TempDir()
-	if err := optimize.Faststart(filepath.Join(dir, "missing.mp4"), filepath.Join(dir, "out.mp4")); err == nil {
-		t.Fatal("a missing input must fail")
-	}
 	in := filepath.Join(dir, "in.mp4")
 	if err := os.WriteFile(in, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := optimize.Faststart(in, filepath.Join(dir, "no", "out.mp4")); err == nil {
+	closed, err := os.Open(filepath.Clean(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = closed.Close()
+	if err := optimize.Faststart(closed, filepath.Join(dir, "out.mp4")); err == nil {
+		t.Fatal("a closed input must fail")
+	}
+	if err := optimize.Faststart(opened(t, in), filepath.Join(dir, "no", "out.mp4")); err == nil {
 		t.Fatal("a missing output folder must fail")
 	}
-	if err := optimize.Faststart(in, filepath.Join(dir, "out.mp4")); err == nil {
+	if err := optimize.Faststart(opened(t, in), filepath.Join(dir, "out.mp4")); err == nil {
 		t.Fatal("a broken input must fail")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "out.mp4")); !errors.Is(err, os.ErrNotExist) {
@@ -439,7 +456,7 @@ func TestNoOutputReplacesTheInput(t *testing.T) {
 		kind, name string
 	}{
 		{kind: report.KindVector, name: "optimized.svg"},
-		{kind: report.KindAnimation, name: "default-2000.gif"},
+		{kind: report.KindAnimation, name: "default-2000.gif", prepare: func(m *analyze.Medium) { m.Analysis.Format = analyze.FormatGIF }},
 		{kind: report.KindVideo, name: "faststart.mp4", prepare: func(m *analyze.Medium) {
 			data := append(append(box("ftyp", []byte("isom")), box("mdat", []byte("xx"))...), box("moov", nil)...)
 			if err := os.WriteFile(m.Path, data, 0o600); err != nil {
@@ -480,7 +497,7 @@ func TestNoOutputReplacesTheInput(t *testing.T) {
 	if err := os.WriteFile(in, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := optimize.Faststart(in, in); !errors.Is(err, optimize.ErrInputInOutput) {
+	if err := optimize.Faststart(opened(t, in), in); !errors.Is(err, optimize.ErrInputInOutput) {
 		t.Fatalf("faststart onto itself: %v", err)
 	}
 }
@@ -496,7 +513,7 @@ func TestFaststartLeavesAnExistingOutputAloneWhenItWritesNothing(t *testing.T) {
 	if err := os.WriteFile(keep, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := optimize.Faststart(front, keep); err == nil {
+	if err := optimize.Faststart(opened(t, front), keep); err == nil {
 		t.Fatal("an index in front writes nothing and says so")
 	}
 	if got, err := os.ReadFile(filepath.Clean(keep)); err != nil || string(got) != "keep" {

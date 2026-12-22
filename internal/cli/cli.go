@@ -56,11 +56,11 @@ Usage:
 
 Common options, each also as environment variable LEAN_MEDIA_<NAME>:
   --store <dir>          default ./.lean-media
-  --workers <n>          default: number of CPUs
-  --timeout <duration>   per tool call, default 5m
-  --max-pixels <n>       default 100000000
-  --max-bytes <n>        default 4294967296
-  --max-duration <dur>   default 4h
+  --workers <n>          default and 0: number of CPUs
+  --timeout <duration>   per tool call, default 5m, 0: no limit
+  --max-pixels <n>       default 100000000, 0: no limit
+  --max-bytes <n>        default 4294967296, 0: no limit
+  --max-duration <dur>   default 4h, 0: no limit
 `
 
 // App holds what the commands need from outside; tests replace it.
@@ -177,6 +177,12 @@ func (a *App) parse(name string, args []string, setup func(*flag.FlagSet)) (opti
 		positional = append(positional, args[0])
 		args = args[1:]
 	}
+	if o.workers < 0 || o.timeout < 0 || o.maxPixels < 0 || o.maxBytes < 0 || o.maxDuration < 0 {
+		return o, nil, usageError{"workers, timeout and limits cannot be negative; 0 means the default or no limit"}
+	}
+	if o.workers == 0 {
+		o.workers = runtime.NumCPU()
+	}
 
 	return o, positional, nil
 }
@@ -271,6 +277,7 @@ func (a *App) info(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	_ = m.Close()
 	s := store.Store{Dir: o.store}
 	results, err := s.Results(m.SHA256)
 	if err != nil {
@@ -310,6 +317,7 @@ func (a *App) optimize(ctx context.Context, args []string) error {
 		var m analyze.Medium
 		if m, err = svc.Analyzer.Analyze(ctx, files[0]); err == nil {
 			result, err = svc.Optimizer.Optimize(ctx, &m, &r, out)
+			_ = m.Close()
 		}
 	}
 	if err != nil {
@@ -353,7 +361,7 @@ func readRecipe(path string, widths []string) (recipe.Recipe, error) {
 }
 
 func (a *App) faststart(args []string) error {
-	_, files, err := a.parse("faststart", args, nil)
+	o, files, err := a.parse("faststart", args, nil)
 	if err != nil {
 		return err
 	}
@@ -361,18 +369,34 @@ func (a *App) faststart(args []string) error {
 		return usageError{"faststart needs a file and an output file"}
 	}
 	in, out := files[0], files[1]
-	if inInfo, inErr := os.Stat(in); inErr == nil {
-		if outInfo, outErr := os.Stat(out); outErr == nil && os.SameFile(inInfo, outInfo) {
-			return usageError{"the output must not be the input"}
-		}
+	f, err := analyze.OpenFile(in)
+	if err != nil {
+		return fmt.Errorf("faststart: %w", err)
 	}
-	err = optimize.Faststart(in, out)
+	defer func() { _ = f.Close() }()
+	before, err := analyze.Check(f, o.maxBytes)
+	if err != nil {
+		return fmt.Errorf("faststart %s: %w", in, err)
+	}
+	if outInfo, outErr := os.Stat(out); outErr == nil && os.SameFile(before, outInfo) {
+		return usageError{"the output must not be the input"}
+	}
+	err = optimize.Faststart(f, out)
 	if errors.Is(err, mp4.ErrAlreadyFront) {
 		_, _ = fmt.Fprintln(a.Stderr, "lean-media: the index is already at the front, nothing written")
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	// a file written meanwhile gives a copy of mixed states
+	after, err := f.Stat()
+	if named, namedErr := os.Stat(in); err != nil || namedErr != nil || !analyze.SameState(before, after) || !analyze.SameState(before, named) {
+		_ = os.Remove(out)
+		return fmt.Errorf("%w: %s", analyze.ErrChanged, in)
+	}
 
-	return err
+	return nil
 }
 
 func (a *App) tools(ctx context.Context, args []string) error {
@@ -416,6 +440,10 @@ func (a *App) serve(ctx context.Context, args []string) error {
 	svc.Roots = resolved
 	if failing := tools.Summary(statuses); failing != "" {
 		svc.Log.Warn("tools failed their self-test", "tools", failing)
+	}
+	// before the first request: a job submitted meanwhile would be queued twice
+	if prepareErr := svc.Prepare(); prepareErr != nil {
+		return prepareErr
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()

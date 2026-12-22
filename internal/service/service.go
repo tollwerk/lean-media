@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
@@ -21,10 +23,21 @@ import (
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/store"
+	"code.tollwerk.net/joschi-kuphal/lean-media/internal/work"
 )
 
-// defaultQueueSize bounds the jobs waiting in memory.
-const defaultQueueSize = 4096
+const (
+	// defaultQueueSize bounds the jobs waiting in memory.
+	defaultQueueSize = 4096
+	// Retention is the time a finished job, its result and the analysis of
+	// its medium stay in the store unless the caller deletes them first.
+	Retention = 24 * time.Hour
+	// expiryInterval is the time between two checks for expired entries.
+	expiryInterval = time.Hour
+	// maxStarts is the number of starts after which a job that ended the
+	// service each time fails.
+	maxStarts = 3
+)
 
 // Errors of Submit.
 var (
@@ -39,14 +52,17 @@ type Service struct {
 	Log       *slog.Logger
 	Now       func() time.Time
 	queue     chan string
+	queued    map[string]bool
 	locks     map[string]*keyLock
 	Store     store.Store
 	// Roots are the directories whose files jobs may name, as ResolveRoots returns them.
-	Roots []string
+	Roots   []string
+	pending []string
 	// QueueSize bounds the jobs waiting in memory; zero means 4096.
 	QueueSize int
 	once      sync.Once
 	mu        sync.Mutex
+	prepared  bool
 }
 
 func (s *Service) init() {
@@ -56,12 +72,16 @@ func (s *Service) init() {
 			size = defaultQueueSize
 		}
 		s.queue = make(chan string, size)
+		s.queued = map[string]bool{}
 		s.locks = map[string]*keyLock{}
 		if s.Now == nil {
 			s.Now = time.Now
 		}
 		if s.Log == nil {
 			s.Log = slog.Default()
+		}
+		if len(s.Roots) > 0 && s.Analyzer.Open == nil {
+			s.Analyzer.Open = s.open
 		}
 	})
 }
@@ -117,47 +137,57 @@ func (s *Service) verify(path string, m *analyze.Medium) error {
 }
 
 // Process analyzes a medium, stores the analysis and the result of the recipe
-// and returns the result; a stored result is returned without new work.
+// and returns the result; a stored result is returned without new work. The
+// returned medium is closed.
 func (s *Service) Process(ctx context.Context, path string, r *recipe.Recipe) (analyze.Medium, report.Result, error) {
 	s.init()
 	m, err := s.Analyzer.Analyze(ctx, path)
-	if err == nil {
-		err = s.verify(path, &m)
-	}
 	if err != nil {
 		return analyze.Medium{}, report.Result{}, err
 	}
-	if putErr := s.Store.PutMedium(&store.Medium{SHA256: m.SHA256, File: m.File, Analysis: m.Analysis}); putErr != nil {
+	defer func() { _ = m.Close() }()
+	if verifyErr := s.verify(path, &m); verifyErr != nil {
+		return analyze.Medium{}, report.Result{}, verifyErr
+	}
+	stored := &store.Medium{SHA256: m.SHA256, File: m.File, Analysis: m.Analysis}
+	if putErr := s.Store.PutMedium(stored); putErr != nil {
 		return m, report.Result{}, putErr
 	}
 	hash := r.Hash()
 	defer s.lock(m.SHA256 + hash)()
-	if stored, storeErr := s.Store.Result(m.SHA256, hash); storeErr == nil {
-		return m, stored, nil
+	if result, storeErr := s.Store.Result(m.SHA256, hash); storeErr == nil {
+		return m, result, s.Store.Touch(m.SHA256, hash, s.Now())
 	}
-	dir, err := s.Store.ResultDir(m.SHA256, hash)
+	staging, err := work.New(s.Store.StagingDir(), "")
 	if err != nil {
 		return m, report.Result{}, err
 	}
-	staged := dir + ".staged"
-	_ = os.RemoveAll(staged)
-	result, err := s.Optimizer.Optimize(ctx, &m, r, staged)
+	defer func() { _ = staging.Close() }()
+	result, err := s.Optimizer.Optimize(ctx, &m, r, staging.Path)
 	if err == nil {
 		err = s.verify(path, &m)
 	}
 	if err == nil {
-		_ = os.RemoveAll(dir)
-		err = os.Rename(staged, dir)
+		result, err = s.Store.Install(m.SHA256, &result, staging.Path)
 	}
 	if err == nil {
-		err = s.Store.PutResult(m.SHA256, &result)
+		// a deletion of the last other result may have taken the analysis meanwhile
+		err = s.Store.PutMedium(stored)
 	}
 	if err != nil {
-		_ = os.RemoveAll(staged)
 		return m, report.Result{}, fmt.Errorf("process: %w", err)
 	}
 
 	return m, result, nil
+}
+
+// Delete removes a result with its files and jobs, and the analysis of its
+// medium once no result is left.
+func (s *Service) Delete(sha, recipeHash string) error {
+	s.init()
+	defer s.lock(sha + recipeHash)()
+
+	return s.Store.DeleteResult(sha, recipeHash)
 }
 
 // Resolve cleans a path, follows its links and checks that it lies below a root.
@@ -167,17 +197,45 @@ func (s *Service) Resolve(path string) (string, error) {
 	}
 	resolved, err := filepath.EvalSymlinks(filepath.Clean(path))
 	if err != nil {
-		// one answer for missing and outside: it reveals nothing about files outside the roots
-		return "", fmt.Errorf("%w: %s is missing or not below a root", ErrForbidden, path)
+		return "", fmt.Errorf("%w: %s is missing", ErrForbidden, path)
 	}
+	if _, _, ok := s.below(resolved); ok {
+		return resolved, nil
+	}
+
+	return "", fmt.Errorf("%w: %s leads to %s", ErrForbidden, path, resolved)
+}
+
+// below returns the root a resolved path lies below and the path relative to it.
+func (s *Service) below(resolved string) (root, rel string, ok bool) {
 	for _, root := range s.Roots {
 		rel, err := filepath.Rel(root, resolved)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return resolved, nil
+			return root, rel, true
 		}
 	}
 
-	return "", fmt.Errorf("%w: %s", ErrForbidden, path)
+	return "", "", false
+}
+
+// open opens a resolved path through its root, so a link swapped in after
+// Resolve cannot lead outside, and without waiting on a named pipe.
+func (s *Service) open(resolved string) (*os.File, error) {
+	root, rel, ok := s.below(resolved)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrForbidden, resolved)
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, fmt.Errorf("open root: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	f, err := r.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s: %w", ErrForbidden, resolved, err)
+	}
+
+	return f, err
 }
 
 // Submit stores a job for a file and queues it, unless its result exists.
@@ -193,10 +251,15 @@ func (s *Service) Submit(path string, spec json.RawMessage) (store.Job, error) {
 			return store.Job{}, err
 		}
 	}
-	if info, statErr := os.Stat(resolved); statErr == nil && s.Analyzer.MaxBytes > 0 && info.Size() > s.Analyzer.MaxBytes {
-		return store.Job{}, fmt.Errorf("%w: %d bytes", analyze.ErrTooLarge, info.Size())
+	f, err := s.open(resolved)
+	if err != nil {
+		return store.Job{}, err
 	}
-	sum, err := analyze.Hash(resolved)
+	defer func() { _ = f.Close() }()
+	if _, err = analyze.Check(f, s.Analyzer.MaxBytes); err != nil {
+		return store.Job{}, err
+	}
+	sum, err := analyze.HashFile(f)
 	if err != nil {
 		return store.Job{}, err
 	}
@@ -204,16 +267,18 @@ func (s *Service) Submit(path string, spec json.RawMessage) (store.Job, error) {
 	_, _ = rand.Read(id)
 	now := s.now()
 	j := store.Job{ID: hex.EncodeToString(id), Path: resolved, SHA256: sum, Recipe: r.Hash(), State: store.Queued, Created: now, Updated: now, Spec: spec}
-	if _, err := s.Store.Result(sum, j.Recipe); err == nil {
+	if s.Store.Touch(sum, j.Recipe, s.Now()) == nil {
 		j.State = store.Done
 	}
 	if err := s.Store.PutJob(&j); err != nil {
 		return store.Job{}, err
 	}
 	if j.State == store.Queued {
+		s.mark(j.ID)
 		select {
 		case s.queue <- j.ID:
 		default:
+			s.unmark(j.ID)
 			j.State, j.Error = store.Failed, ErrQueueFull.Error()
 			if err := s.Store.PutJob(&j); err != nil {
 				return store.Job{}, err
@@ -226,31 +291,90 @@ func (s *Service) Submit(path string, spec json.RawMessage) (store.Job, error) {
 	return j, nil
 }
 
-// Run queues the unfinished jobs of the store and works on the queue with
-// the given number of workers until the context ends.
-func (s *Service) Run(ctx context.Context, workers int) error {
+// Prepare checks that the store is writable, removes the leftovers of ended
+// processes and the expired entries, and reads the unfinished jobs. serve calls
+// it before it accepts requests, so no job is queued twice.
+func (s *Service) Prepare() error {
 	s.init()
+	if err := s.Store.Writable(); err != nil {
+		return err
+	}
+	for _, dir := range [][2]string{{s.Store.StagingDir(), ""}, {s.Analyzer.TempDir, "lean-media-"}} {
+		parent := dir[0]
+		if parent == "" {
+			parent = os.TempDir()
+		}
+		if n, err := work.Sweep(parent, dir[1]); err != nil || n > 0 {
+			s.Log.Info("removed what an ended process left", "dir", parent, "count", n, "error", err)
+		}
+	}
+	s.expire()
 	unfinished, err := s.Store.Unfinished()
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prepared = true
+	for i := range unfinished {
+		s.pending = append(s.pending, unfinished[i].ID)
+	}
+
+	return nil
+}
+
+// expire removes the entries of the store older than the retention.
+func (s *Service) expire() {
+	if err := s.Store.Expire(s.Now().Add(-Retention)); err != nil {
+		s.Log.Error("expiry", "error", err)
+	}
+}
+
+// Run queues the unfinished jobs of the store and works on the queue with
+// the given number of workers until the context ends. It removes expired
+// entries of the store every hour.
+func (s *Service) Run(ctx context.Context, workers int) error {
+	s.init()
+	s.mu.Lock()
+	prepared := s.prepared
+	s.mu.Unlock()
+	if !prepared {
+		if err := s.Prepare(); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	pending := s.pending
+	s.pending = nil
+	s.mu.Unlock()
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
+	wg.Go(func() {
 		// waits for room in the queue, so no unfinished job is lost
-		defer wg.Done()
-		for i := range unfinished {
+		for _, id := range pending {
+			if !s.mark(id) {
+				continue // Submit queued it already
+			}
 			select {
-			case s.queue <- unfinished[i].ID:
+			case s.queue <- id:
 			case <-ctx.Done():
 				return
 			}
 		}
-	}()
+	})
+	wg.Go(func() {
+		tick := time.NewTicker(expiryInterval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				s.expire()
+			}
+		}
+	})
 	for range max(workers, 1) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-ctx.Done():
@@ -259,21 +383,52 @@ func (s *Service) Run(ctx context.Context, workers int) error {
 					s.work(ctx, id)
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
 	return nil
 }
 
+// mark notes a job as queued; it reports false if it is queued already.
+func (s *Service) mark(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.queued[id] {
+		return false
+	}
+	s.queued[id] = true
+
+	return true
+}
+
+func (s *Service) unmark(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.queued, id)
+}
+
 // work runs one job and stores its outcome.
 func (s *Service) work(ctx context.Context, id string) {
+	defer s.unmark(id)
 	j, err := s.Store.Job(id)
 	if err != nil {
 		s.Log.Error("job lost", "job", id, "error", err)
 		return
 	}
-	j.State, j.Updated = store.Running, s.now()
+	if j.State == store.Done || j.State == store.Failed {
+		// queued twice: by Submit and as unfinished job at the start
+		return
+	}
+	if j.Starts >= maxStarts {
+		j.State, j.Updated = store.Failed, s.now()
+		j.Error = fmt.Sprintf("the service ended %d times while working on this job", j.Starts)
+		s.Log.Error("job failed", "job", id, "path", j.Path, "error", j.Error)
+		s.putJob(&j)
+		return
+	}
+	// counted before the work: a crash leaves the count, an orderly stop takes it back
+	j.State, j.Updated, j.Starts = store.Running, s.now(), j.Starts+1
 	if err = s.Store.PutJob(&j); err != nil {
 		s.Log.Error("job not stored", "job", id, "error", err)
 		return
@@ -295,7 +450,9 @@ func (s *Service) work(ctx context.Context, id string) {
 		}
 	}
 	if ctx.Err() != nil {
-		// stopped: the job stays running and runs again after the restart
+		// stopped: the job runs again after the restart
+		j.State, j.Starts = store.Queued, j.Starts-1
+		s.putJob(&j)
 		return
 	}
 	j.State, j.Updated = store.Done, s.now()
@@ -303,8 +460,13 @@ func (s *Service) work(ctx context.Context, id string) {
 		j.State, j.Error = store.Failed, err.Error()
 		s.Log.Error("job failed", "job", id, "path", j.Path, "error", err)
 	}
-	if err := s.Store.PutJob(&j); err != nil {
-		s.Log.Error("job not stored", "job", id, "error", err)
+	s.putJob(&j)
+}
+
+// putJob stores a job and logs a failure.
+func (s *Service) putJob(j *store.Job) {
+	if err := s.Store.PutJob(j); err != nil {
+		s.Log.Error("job not stored", "job", j.ID, "error", err)
 	}
 }
 

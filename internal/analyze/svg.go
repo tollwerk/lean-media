@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 
@@ -19,6 +20,7 @@ var animationMarkers = []string{"<animate", "<set ", "<set>", "@keyframes"}
 func vector(data []byte) (report.Analysis, error) {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	d.Strict = false
+	d.CharsetReader = charsetReader
 	for {
 		tok, err := d.Token()
 		if errors.Is(err, io.EOF) {
@@ -53,12 +55,36 @@ func vector(data []byte) (report.Analysis, error) {
 	}
 }
 
+// maxLength bounds a length; larger values, infinity and NaN count as unknown.
+const maxLength = math.MaxInt32
+
 // length reads a plain or pixel length; other units give 0.
 func length(value string) int {
 	n, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(value), "px"), 64)
-	if err != nil || n < 0 {
+	if err != nil || !(n >= 0 && n <= maxLength) {
 		return 0
 	}
 
 	return int(n + 0.5)
+}
+
+// charsetReader turns ISO-8859-1 into UTF-8 and passes every other encoding
+// through: only the name and attributes of the root element count, and they
+// are ASCII in practice.
+func charsetReader(charset string, input io.Reader) (io.Reader, error) {
+	switch strings.ToLower(charset) {
+	case "iso-8859-1", "iso8859-1", "latin1", "l1":
+		data, err := io.ReadAll(input)
+		if err != nil {
+			return nil, err
+		}
+		runes := make([]rune, len(data))
+		for i, b := range data {
+			runes[i] = rune(b)
+		}
+
+		return strings.NewReader(string(runes)), nil
+	}
+
+	return input, nil
 }

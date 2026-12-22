@@ -1,6 +1,6 @@
 # Sources of the parts of this image
 
-lean-media is licensed under the MIT License. The image contains third-party programs under their own licenses. The license texts of the parts built for this image lie next to this file; the Alpine packages carry their license in the package database, shown with `apk info --license <package>`.
+lean-media is licensed under the MIT License. The image contains third-party programs under their own licenses. The license texts of every part lie next to this file: of the parts built for this image, of the Alpine packages by their origin package, of the Rust crates of oxipng and pngquant in `rust/`, and the full texts of GPL-2.0, GPL-3.0, LGPL-2.0, LGPL-2.1, Apache-2.0, MPL-2.0 and MIT in `common/`. `docker/licenses/` in the repository pins every file by SHA-256.
 
 | Part | License | Source |
 | --- | --- | --- |

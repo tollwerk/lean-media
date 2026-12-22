@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"runtime/debug"
 	"testing"
 
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/mp4"
@@ -247,8 +248,8 @@ func TestFaststartRejectsMalformedIndexes(t *testing.T) {
 	ftyp, mdat := box("ftyp"), box("mdat", []byte("x"))
 	truncatedChild := []byte{0, 0, 0, 12, 'm', 'o', 'o', 'v', 0, 0, 0, 9}
 	childTooLarge := box("moov", []byte{0, 0, 0, 99, 't', 'r', 'a', 'k'})
-	shortTable := box("moov", box("stco", []byte{0, 0}))
-	lyingTable := box("moov", box("stco", []byte{0, 0, 0, 0, 0, 0, 0, 5}))
+	shortTable := index(box("stco", []byte{0, 0}))
+	lyingTable := index(box("stco", []byte{0, 0, 0, 0, 0, 0, 0, 5}))
 	largeChild := box("moov", []byte{0, 0, 0, 1, 't', 'r', 'a', 'k', 0, 0, 0, 0, 0, 0, 0, 99})
 	truncatedLarge := box("moov", []byte{0, 0, 0, 1, 't', 'r', 'a', 'k', 0})
 	sizeless := index(table("stco", 0))
@@ -294,4 +295,80 @@ func TestFaststartKeepsChunksInDataAfterTheIndex(t *testing.T) {
 			t.Fatalf("chunk %d points at %q", i, got)
 		}
 	}
+}
+
+func TestFaststartWalksOnlyThePathToTheOffsetTables(t *testing.T) {
+	// deep nesting once ended the process with a stack overflow; a small stack
+	// shows it with a file of one megabyte
+	defer debug.SetMaxStack(debug.SetMaxStack(1 << 20))
+	const depth = 1_000_000 / 8
+	inner := box("stco", []byte{0, 0, 0, 0, 0, 0, 0, 5})
+	nested := make([]byte, 0, depth*8+len(inner))
+	for i := range depth {
+		nested = binary.BigEndian.AppendUint32(nested, u32((depth-i)*8+len(inner)))
+		nested = append(nested, "trak"...)
+	}
+	nested = append(nested, inner...)
+	misplaced := box("moov", box("stco", []byte{0, 0, 0, 0, 0, 0, 0, 5}), box("trak", nested))
+	data := bytes.Join([][]byte{box("ftyp"), box("mdat", []byte("x")), misplaced}, nil)
+	var out bytes.Buffer
+	if err := mp4.Faststart(bytes.NewReader(data), int64(len(data)), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != len(data) {
+		t.Fatalf("size changed from %d to %d", len(data), out.Len())
+	}
+}
+
+func TestBoxesStopsAtTheLimitOfBoxes(t *testing.T) {
+	data := bytes.Repeat(box("free"), 100_001)
+	boxes, err := mp4.Boxes(bytes.NewReader(data), int64(len(data)))
+	if !errors.Is(err, mp4.ErrMalformed) || len(boxes) != 100_000 {
+		t.Fatalf("got %d boxes and %v", len(boxes), err)
+	}
+}
+
+func TestBoxesReturnsTheBoxesBeforeABrokenOne(t *testing.T) {
+	data, _ := file("stco")
+	data = append(data, 1, 2, 3)
+	boxes, err := mp4.Boxes(bytes.NewReader(data), int64(len(data)))
+	if !errors.Is(err, mp4.ErrMalformed) || len(boxes) != 3 || mp4.IndexPosition(boxes) != mp4.End {
+		t.Fatalf("got %+v and %v", boxes, err)
+	}
+}
+
+func TestFaststartKeepsTrailingBytes(t *testing.T) {
+	data, chunks := file("stco")
+	data = append(data, 1, 2, 3)
+	var out bytes.Buffer
+	if err := mp4.Faststart(bytes.NewReader(data), int64(len(data)), &out); err != nil {
+		t.Fatal(err)
+	}
+	result := out.Bytes()
+	if len(result) != len(data) || !bytes.HasSuffix(result, []byte{1, 2, 3}) {
+		t.Fatalf("trailing bytes lost: % x", result[len(result)-4:])
+	}
+	for i, o := range offsets(t, result, "stco") {
+		if got := string(result[o : o+uint64(len(chunks[i]))]); got != string(chunks[i]) {
+			t.Fatalf("chunk %d points at %q", i, got)
+		}
+	}
+	broken := append(box("ftyp"), 1, 2, 3)
+	if err := mp4.Faststart(bytes.NewReader(broken), int64(len(broken)), &bytes.Buffer{}); !errors.Is(err, mp4.ErrMalformed) {
+		t.Fatalf("a file without index and broken boxes: %v", err)
+	}
+}
+
+func FuzzFaststart(f *testing.F) {
+	for _, kind := range []string{"stco", "co64"} {
+		data, _ := file(kind)
+		f.Add(data)
+	}
+	f.Add(bytes.Join([][]byte{box("ftyp"), box("mdat", []byte("x")), box("moov", box("trak", box("trak")))}, nil))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var out bytes.Buffer
+		if err := mp4.Faststart(bytes.NewReader(data), int64(len(data)), &out); err == nil && out.Len() != len(data) {
+			t.Fatalf("size changed from %d to %d", len(data), out.Len())
+		}
+	})
 }

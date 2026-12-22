@@ -68,6 +68,9 @@ func Sniff(head []byte) string {
 		return FormatJXL
 	case len(head) >= 12 && string(head[4:8]) == "ftyp":
 		return sniffFtyp(head)
+	case len(head) >= 8 && quickTimeStart[string(head[4:8])] && binary.BigEndian.Uint32(head) >= 8:
+		// older QuickTime files start without ftyp
+		return FormatMP4
 	case bytes.HasPrefix(head, []byte{0x1A, 0x45, 0xDF, 0xA3}):
 		return FormatMatroska
 	case bytes.HasPrefix(head, []byte("OggS")):
@@ -81,17 +84,37 @@ func Sniff(head []byte) string {
 	return ""
 }
 
-// sniffFtyp tells AVIF images from other files of the ISO base media format.
+// quickTimeStart are the boxes a QuickTime file without ftyp starts with.
+var quickTimeStart = map[string]bool{"moov": true, "mdat": true, "wide": true, "free": true}
+
+// imageBrands are brands of HEIF and related image formats, which lean-media
+// does not handle; Canon raw files carry "crx" with a trailing space.
+var imageBrands = map[string]bool{
+	"heic": true, "heix": true, "hevc": true, "heim": true, "heis": true,
+	"hevm": true, "hevs": true, "mif1": true, "msf1": true, "crx\x20": true,
+}
+
+// sniffFtyp tells AVIF images from other images and from video and audio
+// of the ISO base media format.
 func sniffFtyp(head []byte) string {
 	size := int(binary.BigEndian.Uint32(head[:4]))
 	if size > len(head) || size < 16 {
 		size = min(len(head), 16)
 	}
-	brands := head[8:size]
-	for i := 0; i+4 <= len(brands); i += 4 {
-		switch string(brands[i : i+4]) {
-		case "avif", "avis":
+	var brands []string
+	for i := 8; i+4 <= size; i += 4 {
+		if i != 12 { // the minor version
+			brands = append(brands, string(head[i:i+4]))
+		}
+	}
+	for _, b := range brands {
+		if b == "avif" || b == "avis" {
 			return FormatAVIF
+		}
+	}
+	for _, b := range brands {
+		if imageBrands[b] {
+			return ""
 		}
 	}
 

@@ -21,14 +21,17 @@ docker run --rm --volume "$PWD/media:/media:ro" --volume lean-media:/data --publ
   lean-media serve --root /media --store /data
 ```
 
-Produced files are readable by their owner only, hence `--user` when the files land on the host. The service accepts jobs for files below its roots and keeps analyses, results and files in its store:
+Produced files are readable by their owner only, hence `--user` when the files land on the host. The image prepares `/data` for its user, so a new volume there is writable. The service accepts jobs for files below its roots and keeps analyses, results and files in its store until the caller has fetched them:
 
 ```sh
 curl --request POST --data '{"path": "/media/photo.jpg", "recipe": {"widths": [640, 1280]}}' http://localhost:8080/jobs
 curl http://localhost:8080/jobs/<id>
 curl http://localhost:8080/media/<sha256>
 curl --output photo-640.avif http://localhost:8080/media/<sha256>/files/<recipe>/default-640.avif
+curl --request DELETE http://localhost:8080/media/<sha256>/results/<recipe>
 ```
+
+Whatever the caller does not delete goes 24 hours after its job ended.
 
 `lean-media tools` lists every tool with its version and checks that it runs; `GET /health` answers 503 while a tool fails.
 
@@ -62,4 +65,4 @@ lean-media is licensed under the [MIT License](LICENSE.md). The image contains t
 - libvips 8.19.0 and FFmpeg 9.1 (ffprobe only), LGPL-2.1-or-later: built from the release archives named with their SHA-256 in the [Dockerfile](Dockerfile), which also holds the build configuration
 - busybox, glib, libexif and further parts of the Alpine base, GPL-2.0 or LGPL: the Alpine 3.24 packages, source in the Alpine `aports` repository
 
-The image holds these licenses and sources in `/usr/share/licenses`, together with a written offer: on request, the maintainer provides the complete corresponding source of every part under the GPL or the LGPL for at least three years after the last distribution of an image version.
+The image holds the license text of every part, the Alpine packages, npm packages, Go modules and Rust crates included, and the list of sources in `/usr/share/licenses`, together with a written offer: on request, the maintainer provides the complete corresponding source of every part under the GPL or the LGPL for at least three years after the last distribution of an image version. `/usr/local/share/sbom` names the parts built from source for the SBOM of the image.

@@ -38,23 +38,27 @@ const (
 	reasonSameFormat  = "larger than another candidate of the same format"
 	reasonNotReached  = "target not reached"
 	reasonToolFailure = "tool failed"
+	reasonTooSmall    = "too small to measure"
 )
+
+// minMeasurable is the shortest edge SSIMULACRA 2 measures.
+const minMeasurable = 8
 
 // sourceOptions writes the PNG of a rendition fast and without metadata.
 const sourceOptions = "[compression=1,bitdepth=8,keep=none]"
 
 // raster produces the renditions and the preview of a photo or graphic.
 func (j *job) raster(ctx context.Context, result *report.Result) error {
-	input := j.medium.Path
+	input := j.medium.Input()
 	switch j.medium.Analysis.Format {
 	case analyze.FormatAVIF:
 		input = j.path("input.png")
-		if err := j.call(ctx, "avifdec", j.medium.Path, input); err != nil {
+		if err := j.call(ctx, "avifdec", j.medium.Input(), input); err != nil {
 			return err
 		}
 	case analyze.FormatJXL:
 		input = j.path("input.png")
-		if err := j.call(ctx, "djxl", j.medium.Path, input); err != nil {
+		if err := j.call(ctx, "djxl", j.medium.Input(), input); err != nil {
 			return err
 		}
 	}
@@ -213,6 +217,9 @@ func (j *job) rendition(ctx context.Context, cropFile, cropName string, width in
 	}
 	r := report.Rendition{Crop: cropName, Width: w, Height: h}
 	base := j.path(name)
+	if w < minMeasurable || h < minMeasurable {
+		return j.unmeasured(ctx, &r, source, base, name)
+	}
 	var fallback candidate
 	var cands []candidate
 	var target float64
@@ -249,6 +256,36 @@ func (j *job) rendition(ctx context.Context, cropFile, cropName string, width in
 	}
 
 	return r, nil
+}
+
+// unmeasured produces only the fallback of a rendition too small for
+// SSIMULACRA 2: a photo as JPEG at the reference quality, a graphic
+// losslessly. Every candidate format counts as rejected.
+func (j *job) unmeasured(ctx context.Context, r *report.Rendition, source, base, name string) (report.Rendition, error) {
+	formats := []string{recipe.JXL, recipe.AVIF, recipe.WebP}
+	var fallback candidate
+	var err error
+	if j.medium.Analysis.Kind == report.KindGraphic {
+		formats = append(formats, recipe.PNG8)
+		fallback, err = j.lossless(ctx, source, base)
+	} else {
+		q, _ := strconv.Atoi(referenceQuality)
+		fallback, err = j.encode(ctx, jpegli, source, base, q)
+	}
+	if err != nil {
+		return report.Rendition{}, err
+	}
+	if r.Fallback, err = j.encoding(&fallback, name); err != nil {
+		return report.Rendition{}, err
+	}
+	r.Variants, r.Rejected = []report.Encoding{}, []report.Rejected{}
+	for _, f := range formats {
+		if j.recipe.Has(f) {
+			r.Rejected = append(r.Rejected, report.Rejected{Format: f, Reason: reasonTooSmall})
+		}
+	}
+
+	return *r, nil
 }
 
 // encoding keeps a candidate as an output file and describes it.
@@ -292,15 +329,24 @@ func (j *job) photo(ctx context.Context, source, base string) (fallback candidat
 	return fallback, cands, rejected, target, nil
 }
 
-// graphic finds the PNG fallback, palette or not, and the lossless and lossy candidates.
-func (j *job) graphic(ctx context.Context, source, base string, target float64) (fallback candidate, cands []candidate, rejected []report.Rejected, err error) {
+// lossless compresses the source with oxipng, the fallback of a graphic.
+func (j *job) lossless(ctx context.Context, source, base string) (candidate, error) {
 	oxipng := encoder{format: formatPNG, ext: "png", tool: "oxipng", lossless: true}
-	fallback = candidate{enc: oxipng, path: base + ".oxipng.png", score: losslessScore}
-	if callErr := j.call(ctx, "oxipng", "-o", "4", "--strip", "all", "--out", fallback.path, source); callErr != nil {
-		return candidate{}, nil, nil, callErr
+	fallback := candidate{enc: oxipng, path: base + ".oxipng.png", score: losslessScore}
+	if err := j.call(ctx, "oxipng", "-o", "4", "--strip", "all", "--out", fallback.path, source); err != nil {
+		return candidate{}, err
 	}
 	if fallback.bytes = size(fallback.path); fallback.bytes < 0 {
-		return candidate{}, nil, nil, errors.New("oxipng wrote no file")
+		return candidate{}, errors.New("oxipng wrote no file")
+	}
+
+	return fallback, nil
+}
+
+// graphic finds the PNG fallback, palette or not, and the lossless and lossy candidates.
+func (j *job) graphic(ctx context.Context, source, base string, target float64) (fallback candidate, cands []candidate, rejected []report.Rejected, err error) {
+	if fallback, err = j.lossless(ctx, source, base); err != nil {
+		return candidate{}, nil, nil, err
 	}
 	if j.recipe.Has(recipe.PNG8) {
 		palette, perr := j.palette(ctx, source, base)

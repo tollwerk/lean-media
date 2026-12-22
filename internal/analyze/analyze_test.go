@@ -7,7 +7,9 @@ import (
 	"image"
 	"image/color"
 	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
@@ -22,12 +24,12 @@ func analyzer(t *testing.T, script *runtest.Script) *analyze.Analyzer {
 		script = runtest.NewScript()
 	}
 
-	return &analyze.Analyzer{Runner: script}
+	return &analyze.Analyzer{Runner: script, TempDir: t.TempDir()}
 }
 
 func TestSniffRecognizesEveryFormat(t *testing.T) {
 	ftyp := func(brand string) []byte {
-		b := []byte("\x00\x00\x00\x18ftyp" + brand + "\x00\x00\x00\x00mif1" + brand)
+		b := []byte("\x00\x00\x00\x18ftyp" + brand + "\x00\x00\x00\x00iso2" + brand)
 		return b
 	}
 	cases := map[string][]byte{
@@ -290,12 +292,14 @@ func TestHashMatchesTheAnalysis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum, err := analyze.Hash(path)
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	sum, err := analyze.HashFile(f)
 	if err != nil || sum != m.SHA256 {
 		t.Fatalf("hash %s, %v; analysis %s", sum, err, m.SHA256)
-	}
-	if _, err := analyze.Hash("/no/such/file"); err == nil {
-		t.Fatal("a missing file must fail")
 	}
 }
 
@@ -304,8 +308,16 @@ func TestAnalyseRejectsWhatItCannotRead(t *testing.T) {
 	if _, err := a.Analyze(context.Background(), write(t, "x.txt", []byte("plain text"))); !errors.Is(err, analyze.ErrUnsupported) {
 		t.Fatalf("text: got %v", err)
 	}
-	if _, err := a.Analyze(context.Background(), t.TempDir()); err == nil {
-		t.Fatal("a folder must fail")
+	if _, err := a.Analyze(context.Background(), t.TempDir()); !errors.Is(err, analyze.ErrNotRegular) {
+		t.Fatalf("a folder: got %v", err)
+	}
+	pipe := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// a named pipe without writer once blocked the call for good
+	if _, err := a.Analyze(context.Background(), pipe); !errors.Is(err, analyze.ErrNotRegular) {
+		t.Fatalf("a named pipe: got %v", err)
 	}
 	if _, err := a.Analyze(context.Background(), "/no/such/file"); err == nil {
 		t.Fatal("a missing file must fail")
@@ -328,6 +340,10 @@ func TestAnalyseReadsSVG(t *testing.T) {
 		{`<svg xmlns="http://www.w3.org/2000/svg" width="120px" height="80" viewBox="0  0 120 80"><rect/></svg>`, "0 0 120 80", 120, 80, false},
 		{`<svg xmlns="http://www.w3.org/2000/svg" width="10em"><circle><animate attributeName="r"/></circle></svg>`, "", 0, 0, true},
 		{`<svg xmlns="http://www.w3.org/2000/svg"><style>@keyframes a {}</style></svg>`, "", 0, 0, true},
+		{"<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"8\"><title>Gr\xfc\xdfe</title></svg>", "", 12, 8, false},
+		{"<?xml version=\"1.0\" encoding=\"US-ASCII\"?><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"3\"/>", "", 3, 0, false},
+		{`<svg xmlns="http://www.w3.org/2000/svg" width="1e300" height="nan"/>`, "", 0, 0, false},
+		{`<svg xmlns="http://www.w3.org/2000/svg" width="inf" height="2147483648"/>`, "", 0, 0, false},
 	}
 	for _, c := range cases {
 		m, err := analyzer(t, nil).Analyze(context.Background(), write(t, "v.svg", []byte(c.svg)))

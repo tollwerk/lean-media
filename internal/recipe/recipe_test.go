@@ -98,3 +98,21 @@ func TestPreviewCanBeSwitchedOff(t *testing.T) {
 		t.Fatal("a recipe without preview setting wants one")
 	}
 }
+
+func TestMissingAndEmptyWidthsAreTheSameRecipe(t *testing.T) {
+	a, err := recipe.Read(strings.NewReader(`{"preview":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := recipe.Read(strings.NewReader(`{"preview":false,"widths":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Hash() != b.Hash() {
+		t.Fatalf("hashes differ: %s, %s", a.Hash(), b.Hash())
+	}
+	// the hash of a recipe without widths stays as it was before 1.0
+	if d := recipe.Default(); d.Hash() != "f7de4e2fffd7b877feb3757a14099bb5bd45e5db3b62e7f32e598e95e78b0e8e" {
+		t.Fatalf("hash of the default recipe changed: %s", d.Hash())
+	}
+}

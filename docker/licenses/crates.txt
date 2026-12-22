@@ -1,0 +1,11 @@
+# Cargo.lock files of the Rust programs in the image, for crates.sh:
+# "<name> <sha256> <url>". Alpine builds oxipng with its upstream lockfile and
+# pngquant with the one in aports (community/pngquant), both with --locked.
+#
+# Crates without a license file of their own:
+# lcms2-sys 4.0.4 (MIT): its repository links LICENSE to the bundled
+#   Little-CMS license, identical to lcms2/LICENSE from alpine.txt
+# libpng-sys 1.1.9 (Libpng): no file upstream; the text is libpng/LICENSE
+# cocoa_image 1.0.6, malloc_buf 0.0.6: macOS only, not in the binaries
+oxipng 325c1277e0804ea876ba174d01e28e4d49afa0c8a15b4c7e91b9e432c2d7d2d0 https://raw.githubusercontent.com/shssoichiro/oxipng/v9.1.5/Cargo.lock
+pngquant fef88734057747725cd1e183b226731516fbf09eae61ff669354f89838bee034 https://gitlab.alpinelinux.org/alpine/aports/-/raw/baa06d61133868f896cd55a41a043ab83d79c57b/community/pngquant/Cargo.lock

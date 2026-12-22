@@ -4,10 +4,14 @@
 # docker/, Alpine packages of tools by version. Their libraries and the
 # security updates of the base follow the Alpine 3.24 branch. Only the build
 # stages download; nothing in the final image needs the network. The license
-# texts of the parts built here go to /usr/share/licenses.
+# texts of every part go to /usr/share/licenses.
 
 ARG ALPINE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 ARG GOLANG=golang:1.27-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868
+# Versions of the parts built from source; the stage sbom names them for Syft
+ARG LIBJXL_VERSION=0.11.2
+ARG VIPS_VERSION=8.19.0
+ARG FFMPEG_VERSION=9.1
 
 # lean-media itself: static, no cgo, no third-party modules
 FROM ${GOLANG} AS go
@@ -36,7 +40,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' \
 # brotli and highway come from Alpine, as do libpng and libjpeg-turbo; the
 # libjpeg-turbo submodule supplies only the headers of jpegli.
 FROM ${ALPINE} AS jxl
-ARG LIBJXL_VERSION=0.11.2
+ARG LIBJXL_VERSION
 ARG LIBJXL_COMMIT=332feb17d17311c748445f7ee75c4fb55cc38530
 RUN apk add --no-cache build-base cmake git linux-headers \
         brotli-dev highway-dev libjpeg-turbo-dev libpng-dev zlib-dev
@@ -79,7 +83,7 @@ RUN git clone --depth 1 --branch "v${LIBJXL_VERSION}" https://github.com/libjxl/
 # accelerated with highway, which libjxl needs in the image anyway
 FROM ${ALPINE} AS vips
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
-ARG VIPS_VERSION=8.19.0
+ARG VIPS_VERSION
 ARG VIPS_SHA256=a2eb91459bd12bbe25c5a76e186efb410f56291bec4b8939a40f80228c153464
 RUN apk add --no-cache build-base meson pkgconf glib-dev expat-dev \
         libjpeg-turbo-dev libpng-dev libwebp-dev libexif-dev lcms2-dev highway-dev
@@ -99,14 +103,15 @@ RUN wget -q -O /vips.tar.xz "https://github.com/libvips/libvips/releases/downloa
  && mkdir -p /out/bin /out/lib \
  && cp /stage/usr/local/bin/vips /stage/usr/local/bin/vipsheader /out/bin/ \
  && cp -P /stage/usr/local/lib/libvips.so.* /out/lib/ \
- && install -D -m 0644 LICENSE /out/licenses/libvips/LICENSE
+ && install -D -m 0644 LICENSE /out/licenses/libvips/LICENSE \
+ && install -D -m 0644 libvips/foreign/libnsgif/COPYING /out/licenses/libvips/libnsgif/COPYING
 
 # ffprobe: LGPL, one static program with only the demuxers, parsers and the
 # file protocol for the containers lean-media recognizes: MP4, Matroska and
 # WebM, Ogg, MP3 and WAV
 FROM ${ALPINE} AS ffprobe
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
-ARG FFMPEG_VERSION=9.1
+ARG FFMPEG_VERSION
 ARG FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 RUN apk add --no-cache build-base
 WORKDIR /ffmpeg
@@ -134,8 +139,45 @@ RUN apk add --no-cache npm
 WORKDIR /svgo
 COPY docker/svgo/package.json docker/svgo/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
- && find node_modules \( -name '*.md' -o -name '*.d.ts' -o -name '*.map' \) -type f -delete \
+ && find node_modules \( -name '*.md' -o -name '*.d.ts' -o -name '*.map' \) \
+        ! -iname 'licen[cs]e*' ! -iname 'copying*' ! -iname 'notice*' -type f -delete \
  && rm -rf node_modules/svgo/dist node_modules/svgo/types node_modules/.package-lock.json
+
+# License texts of the Alpine packages and the Rust crates of oxipng and
+# pngquant, every file pinned by SHA-256 in docker/licenses/
+FROM ${ALPINE} AS licenses
+COPY docker/licenses/ /licenses/
+RUN sh /licenses/fetch.sh /licenses/alpine.txt /out/licenses \
+ && sh /licenses/fetch.sh /licenses/common.txt /out/licenses \
+ && sh /licenses/crates.sh /licenses/crates.txt /out/licenses
+
+# Syft finds no program built from source; this CycloneDX file names them
+# with version, CPE and purl, and Syft reads it from the image
+FROM ${ALPINE} AS sbom
+ARG LIBJXL_VERSION
+ARG VIPS_VERSION
+ARG FFMPEG_VERSION
+RUN mkdir -p /out && cat > /out/built-from-source.cdx.json <<EOF
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    {"type": "library", "name": "libjxl", "version": "${LIBJXL_VERSION}",
+     "cpe": "cpe:2.3:a:libjxl_project:libjxl:${LIBJXL_VERSION}:*:*:*:*:*:*:*",
+     "purl": "pkg:github/libjxl/libjxl@v${LIBJXL_VERSION}",
+     "licenses": [{"license": {"id": "BSD-3-Clause"}}]},
+    {"type": "library", "name": "libvips", "version": "${VIPS_VERSION}",
+     "cpe": "cpe:2.3:a:libvips:libvips:${VIPS_VERSION}:*:*:*:*:*:*:*",
+     "purl": "pkg:github/libvips/libvips@v${VIPS_VERSION}",
+     "licenses": [{"license": {"id": "LGPL-2.1-or-later"}}]},
+    {"type": "application", "name": "ffmpeg", "version": "${FFMPEG_VERSION}",
+     "cpe": "cpe:2.3:a:ffmpeg:ffmpeg:${FFMPEG_VERSION}:*:*:*:*:*:*:*",
+     "purl": "pkg:generic/ffmpeg@${FFMPEG_VERSION}?download_url=https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz",
+     "licenses": [{"license": {"id": "LGPL-2.1-or-later"}}]}
+  ]
+}
+EOF
 
 # Runtime: the remaining tools from Alpine and an unprivileged user
 FROM ${ALPINE}
@@ -146,6 +188,7 @@ RUN apk upgrade --no-cache \
  && addgroup -S -g 10001 lean-media \
  && adduser -S -D -H -u 10001 -G lean-media -h /var/lib/lean-media lean-media \
  && install -d -o lean-media -g lean-media -m 0755 /var/lib/lean-media \
+ && install -d -o lean-media -g lean-media -m 0750 /data \
  && ln -s ../lib/svgo/node_modules/svgo/bin/svgo.js /usr/local/bin/svgo
 COPY --from=vips /out/lib/ /usr/local/lib/
 COPY --from=vips /out/bin/ /usr/local/bin/
@@ -160,7 +203,9 @@ COPY --from=primitive /out/licenses/ /usr/share/licenses/
 COPY --from=jxl /out/licenses/ /usr/share/licenses/
 COPY --from=vips /out/licenses/ /usr/share/licenses/
 COPY --from=ffprobe /out/licenses/ /usr/share/licenses/
+COPY --from=licenses /out/licenses/ /usr/share/licenses/
 COPY docker/SOURCES.md /usr/share/licenses/
+COPY --from=sbom /out/built-from-source.cdx.json /usr/local/share/sbom/
 USER 10001:10001
 WORKDIR /var/lib/lean-media
 EXPOSE 8080
