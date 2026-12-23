@@ -79,8 +79,15 @@ func TestWidthsForSkipsUpscalingUnlessAsked(t *testing.T) {
 	if got := r.WidthsFor(800); !slices.Equal(got, []int{300, 800}) {
 		t.Fatalf("got %v", got)
 	}
+	// A crop wider than every requested width needs no rendition in its own width
+	if got := r.WidthsFor(3000); !slices.Equal(got, []int{300, 800, 1200}) {
+		t.Fatalf("got %v", got)
+	}
+	if got := (&recipe.Recipe{}).WidthsFor(3000); !slices.Equal(got, []int{3000}) {
+		t.Fatalf("without widths got %v", got)
+	}
 	r.Upscale = true
-	if got := r.WidthsFor(1000); !slices.Equal(got, []int{300, 800, 1000, 1200}) {
+	if got := r.WidthsFor(1000); !slices.Equal(got, []int{300, 800, 1200}) {
 		t.Fatalf("got %v", got)
 	}
 }

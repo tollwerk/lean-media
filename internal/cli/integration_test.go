@@ -116,10 +116,10 @@ func TestIntegrationPhoto(t *testing.T) {
 	}
 	out := t.TempDir()
 	var result report.Result
-	if err := json.Unmarshal(runReal(t, "optimize", in, "--width", "160", "--out", out), &result); err != nil {
+	if err := json.Unmarshal(runReal(t, "optimize", in, "--width", "160", "--width", "20000", "--out", out), &result); err != nil {
 		t.Fatal(err)
 	}
-	// the requested width and the full width of the crop
+	// the requested width and the full width of the crop in place of the wider one
 	if len(result.Renditions) != 2 || result.Preview == nil || len(result.Errors) != 0 {
 		t.Fatalf("result = %+v", result)
 	}

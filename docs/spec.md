@@ -67,7 +67,7 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 ```
 
 - **Crops** are relative to the image (0 to 1), as TYPO3 stores them. Each crop has a name unique in the recipe.
-- **Widths** in pixels. A width above the width of the crop is skipped unless `upscale` is true; the full width of the crop is always produced as well.
+- **Widths** in pixels. A width above the width of the crop is skipped unless `upscale` is true; the full width of the crop then takes its place. A recipe without widths gets the full width alone. A crop wider than every requested width gets no rendition in its full width, as the largest requested width is the widest the caller shows.
 - **Formats** limit the candidates (`jxl`, `avif`, `webp`, `png8`); the default is all of them. The fallback is always produced.
 - **Target** overrides the default quality target of photos.
 - **Preview** asks for the preview of a photo or an opaque graphic; the default is true.

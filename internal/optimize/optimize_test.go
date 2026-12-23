@@ -59,7 +59,7 @@ func defaults() *recipe.Recipe {
 func TestPhotoGetsAJpegliFallbackAndVariantsSmallerThanIt(t *testing.T) {
 	box := newToolbox(2000, 1500)
 	out := t.TempDir()
-	r := read(t, `{"widths":[1000],"crops":[{"name":"default","x":0,"y":0,"width":1,"height":1},{"name":"square","x":0.125,"y":0,"width":0.75,"height":1}]}`)
+	r := read(t, `{"widths":[1000,3000],"crops":[{"name":"default","x":0,"y":0,"width":1,"height":1},{"name":"square","x":0.125,"y":0,"width":0.75,"height":1}]}`)
 	result, err := optimizer(t, box.script()).Optimize(context.Background(), medium(t, report.KindPhoto, analyze.FormatJPEG, false), r, out)
 	if err != nil {
 		t.Fatal(err)

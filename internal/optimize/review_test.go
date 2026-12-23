@@ -26,7 +26,7 @@ func TestRenditionsUnder8PixelsGetOnlyAnUnmeasuredFallback(t *testing.T) {
 			box := newToolbox(400, 4)
 			script := box.script()
 			m := medium(t, c.kind, analyze.FormatPNG, false)
-			result, err := optimizer(t, script).Optimize(context.Background(), m, read(t, `{"widths":[200],"preview":false}`), t.TempDir())
+			result, err := optimizer(t, script).Optimize(context.Background(), m, read(t, `{"widths":[200,800],"preview":false}`), t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}

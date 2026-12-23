@@ -21,6 +21,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - The quality target of a recipe applies to photos; graphics keep their target of 90, as their text and lines show every loss.
+- A crop wider than every requested width gets no rendition in its full width; it stays the fallback for widths above the crop and for a recipe without widths.
 
 ### Fixed
 

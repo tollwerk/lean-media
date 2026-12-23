@@ -167,14 +167,22 @@ func (r *Recipe) Hash() string {
 }
 
 // WidthsFor returns the widths of a crop that is cropWidth pixels wide: every
-// requested width up to the crop width, or above it with upscaling, and the
-// crop width itself.
+// requested width up to the crop width, or above it with upscaling. The crop
+// width itself takes the place of the widths above it and stands alone
+// without requested widths; a crop wider than every requested width needs it
+// not.
 func (r *Recipe) WidthsFor(cropWidth int) []int {
-	out := []int{cropWidth}
+	out := []int{}
+	full := len(r.Widths) == 0
 	for _, w := range r.Widths {
 		if w <= cropWidth || r.Upscale {
 			out = append(out, w)
+		} else {
+			full = true
 		}
+	}
+	if full {
+		out = append(out, cropWidth)
 	}
 
 	return slices.Compact(sortedCopy(out))

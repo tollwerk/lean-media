@@ -84,7 +84,8 @@ func TestIntegrationWebPAVIFAndJPEGXLInputs(t *testing.T) {
 			if err := json.Unmarshal(runReal(t, "optimize", in, "--width", "160", "--out", out), &result); err != nil {
 				t.Fatal(err)
 			}
-			if len(result.Renditions) != 2 || result.Renditions[0].Fallback.Format != "jpeg" || len(result.Errors) != 0 {
+			// the requested width alone, the image being wider
+			if len(result.Renditions) != 1 || result.Renditions[0].Fallback.Format != "jpeg" || len(result.Errors) != 0 {
 				t.Fatalf("result = %+v", result)
 			}
 		})
@@ -198,7 +199,7 @@ func TestIntegrationRelativePath(t *testing.T) {
 	if err := json.Unmarshal(runReal(t, "optimize", "photo.jpg", "--width", "160", "--out", "out"), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Renditions) != 2 {
+	if len(result.Renditions) != 1 {
 		t.Fatalf("result = %+v", result)
 	}
 }
