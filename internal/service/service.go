@@ -52,17 +52,22 @@ type Service struct {
 	Log       *slog.Logger
 	Now       func() time.Time
 	queue     chan string
-	queued    map[string]bool
-	locks     map[string]*keyLock
-	Store     store.Store
+	// queued holds the unfinished jobs with the task of each, and
+	// unfinished the job that does a task, so that no second one waits for it.
+	queued     map[string]string
+	unfinished map[string]string
+	locks      map[string]*keyLock
+	Store      store.Store
 	// Roots are the directories whose files jobs may name, as ResolveRoots returns them.
 	Roots   []string
-	pending []string
+	pending []store.Job
 	// QueueSize bounds the jobs waiting in memory; zero means 4096.
 	QueueSize int
 	once      sync.Once
 	mu        sync.Mutex
-	prepared  bool
+	// submitting serializes Submit from the look for an unfinished job to the new one.
+	submitting sync.Mutex
+	prepared   bool
 }
 
 func (s *Service) init() {
@@ -72,7 +77,8 @@ func (s *Service) init() {
 			size = defaultQueueSize
 		}
 		s.queue = make(chan string, size)
-		s.queued = map[string]bool{}
+		s.queued = map[string]string{}
+		s.unfinished = map[string]string{}
 		s.locks = map[string]*keyLock{}
 		if s.Now == nil {
 			s.Now = time.Now
@@ -238,7 +244,9 @@ func (s *Service) open(resolved string) (*os.File, error) {
 	return f, err
 }
 
-// Submit stores a job for a file and queues it, unless its result exists.
+// Submit stores a job for a file and queues it, unless its result exists. An
+// unfinished job for the same file, content and recipe is returned instead of a
+// second one: the caller would wait for the whole queue behind the first.
 func (s *Service) Submit(path string, spec json.RawMessage) (store.Job, error) {
 	s.init()
 	resolved, err := s.Resolve(path)
@@ -263,6 +271,12 @@ func (s *Service) Submit(path string, spec json.RawMessage) (store.Job, error) {
 	if err != nil {
 		return store.Job{}, err
 	}
+	s.submitting.Lock()
+	defer s.submitting.Unlock()
+	task := taskOf(resolved, sum, r.Hash())
+	if j, ok := s.unfinishedJob(task); ok {
+		return j, nil
+	}
 	id := make([]byte, 16)
 	_, _ = rand.Read(id)
 	now := s.now()
@@ -274,7 +288,7 @@ func (s *Service) Submit(path string, spec json.RawMessage) (store.Job, error) {
 		return store.Job{}, err
 	}
 	if j.State == store.Queued {
-		s.mark(j.ID)
+		s.mark(j.ID, task)
 		select {
 		case s.queue <- j.ID:
 		default:
@@ -317,7 +331,12 @@ func (s *Service) Prepare() error {
 	defer s.mu.Unlock()
 	s.prepared = true
 	for i := range unfinished {
-		s.pending = append(s.pending, unfinished[i].ID)
+		j := &unfinished[i]
+		s.pending = append(s.pending, *j)
+		// known before the first request, although the job enters the queue later
+		if task := taskOf(j.Path, j.SHA256, j.Recipe); s.unfinished[task] == "" {
+			s.unfinished[task] = j.ID
+		}
 	}
 
 	return nil
@@ -350,8 +369,9 @@ func (s *Service) Run(ctx context.Context, workers int) error {
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		// waits for room in the queue, so no unfinished job is lost
-		for _, id := range pending {
-			if !s.mark(id) {
+		for i := range pending {
+			id := pending[i].ID
+			if !s.mark(id, taskOf(pending[i].Path, pending[i].SHA256, pending[i].Recipe)) {
 				continue // Submit queued it already
 			}
 			select {
@@ -390,14 +410,43 @@ func (s *Service) Run(ctx context.Context, workers int) error {
 	return nil
 }
 
+// taskOf names what a job does: one recipe for one content at one path. The
+// path counts, as another copy of the content may outlive this one.
+func taskOf(path, sha, recipeHash string) string {
+	return sha + recipeHash + path
+}
+
+// unfinishedJob returns the queued or running job that does a task.
+func (s *Service) unfinishedJob(task string) (store.Job, bool) {
+	s.mu.Lock()
+	id := s.unfinished[task]
+	s.mu.Unlock()
+	if id == "" {
+		return store.Job{}, false
+	}
+	j, err := s.Store.Job(id)
+	if err == nil && (j.State == store.Queued || j.State == store.Running) {
+		return j, true
+	}
+	// ended meanwhile, or its file is gone: the new job takes its place
+	s.mu.Lock()
+	delete(s.unfinished, task)
+	s.mu.Unlock()
+
+	return store.Job{}, false
+}
+
 // mark notes a job as queued; it reports false if it is queued already.
-func (s *Service) mark(id string) bool {
+func (s *Service) mark(id, task string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.queued[id] {
+	if _, ok := s.queued[id]; ok {
 		return false
 	}
-	s.queued[id] = true
+	s.queued[id] = task
+	if s.unfinished[task] == "" {
+		s.unfinished[task] = id
+	}
 
 	return true
 }
@@ -405,6 +454,9 @@ func (s *Service) mark(id string) bool {
 func (s *Service) unmark(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if task := s.queued[id]; s.unfinished[task] == id {
+		delete(s.unfinished, task)
+	}
 	delete(s.queued, id)
 }
 

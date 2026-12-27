@@ -225,6 +225,62 @@ func TestUnfinishedJobsRunAfterARestart(t *testing.T) {
 	cancel()
 }
 
+func TestSubmitReturnsTheUnfinishedJobOfTheSameWork(t *testing.T) {
+	s, root := newService(t)
+	path := animation(t, root, "a.gif")
+	first, err := s.Submit(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s.Submit(path, json.RawMessage(`null`)); err != nil || again.ID != first.ID {
+		t.Fatalf("same work: %+v, %v", again, err)
+	}
+	if other, err := s.Submit(path, json.RawMessage(`{"preview":false}`)); err != nil || other.ID == first.ID {
+		t.Fatalf("another recipe: %+v, %v", other, err)
+	}
+	if other, err := s.Submit(animation(t, root, "b.gif"), nil); err != nil || other.ID == first.ID {
+		t.Fatalf("another path: %+v, %v", other, err)
+	}
+
+	restarted := &service.Service{Analyzer: s.Analyzer, Optimizer: s.Optimizer, Log: s.Log, Store: s.Store, Roots: s.Roots}
+	if prepareErr := restarted.Prepare(); prepareErr != nil {
+		t.Fatal(prepareErr)
+	}
+	if again, err := restarted.Submit(path, nil); err != nil || again.ID != first.ID {
+		t.Fatalf("same work after a restart: %+v, %v", again, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = restarted.Run(ctx, 1) }()
+	waitFor(t, restarted, first.ID, store.Done)
+	if err := restarted.Delete(first.SHA256, first.Recipe); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := restarted.Submit(path, nil); err != nil || again.ID == first.ID {
+		t.Fatalf("same work after the result is gone: %+v, %v", again, err)
+	}
+}
+
+func TestConcurrentSubmitsShareOneJob(t *testing.T) {
+	s, root := newService(t)
+	path := animation(t, root, "a.gif")
+	ids := make([]string, 8)
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			if j, err := s.Submit(path, nil); err == nil {
+				ids[i] = j.ID
+			}
+		})
+	}
+	wg.Wait()
+	for _, id := range ids {
+		if id == "" || id != ids[0] {
+			t.Fatalf("jobs = %v", ids)
+		}
+	}
+}
+
 func TestSubmitRejectsBadJobs(t *testing.T) {
 	s, root := newService(t)
 	s.QueueSize = 1

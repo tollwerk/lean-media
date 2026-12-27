@@ -25,4 +25,5 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- A second request for the same file, content and recipe gets the unfinished job instead of a new one at the end of the queue. A caller that had lost its jobs waited for the old ones to end before its own began.
 - Findings of code review 9: deep nesting and too many boxes in MP4 files, relative paths, jobs that end the service again after every restart, answers that revealed files outside the roots, files changed or swapped back during the work, many GPS pointers in EXIF, photos with an edge under 8 pixels, SVG in ISO-8859-1, HEIC taken for video, MP4 with trailing bytes and QuickTime without `ftyp`, JPEG XL boxes of size 0 and 64 bits, fill bytes before JPEG markers, directories and named pipes as job paths, equal recipes with different hashes, faststart files with unusual extensions, negative limits, jobs queued twice at the start, a store without cleanup, the bit depth of AVIF and JPEG XL, and tag images replaced by branch pipelines.

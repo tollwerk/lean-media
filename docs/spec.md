@@ -111,6 +111,7 @@ All bodies are JSON. The service accepts no uploads: a request names a file belo
 
 - Jobs run in a pool of `--workers`. Queued and running jobs survive a restart: their state lives in the store. A job counts its starts as `starts`; a job that the service did not finish in three starts, because the process ended each time, fails. An orderly stop does not count.
 - The same medium with the same recipe is computed once; a second job returns the stored result.
+- A request for the same file, content and recipe as an unfinished job gets that job, with its place in the queue, instead of a second one. Callers that share a job may find it gone (`404`) once one of them has deleted the result; they submit the file again.
 - Paths are cleaned and must resolve below a root, also after following symbolic links; otherwise `403` with always the same answer, also for a missing file, so it reveals nothing about files outside the roots. A path below a root that names no regular file, such as a directory or a named pipe, is refused with `400`. A job resolves its path again when it starts.
 - A file above `--max-bytes` is refused with `413`. Produced files are served with `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that lets no SVG run scripts.
 - `serve` checks at its start that it can write to the store and ends with exit code 1 otherwise.
