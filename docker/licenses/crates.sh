@@ -21,8 +21,18 @@ verify() {
     echo "$1  $2" | sha256sum -c - > /dev/null 2>&1 || { echo "checksum mismatch: $3" >&2; exit 1; }
 }
 
+# Servers reset a connection now and then, so a download gets five tries
+get() {
+    for pause in 1 2 4 8 0; do
+        wget -q -T 30 -O "$1" "$2" && return
+        sleep "$pause"
+    done
+    echo "download failed: $2" >&2
+    return 1
+}
+
 grep -v -e '^#' -e '^[[:space:]]*$' "$list" | while read -r _ sum url; do
-    wget -q -O "$work/lock" "$url"
+    get "$work/lock" "$url"
     verify "$sum" "$work/lock" "$url"
     awk '{ gsub(/"/, "") }
         $1 == "[[package]]" { n = v = "" }
@@ -33,7 +43,7 @@ done
 
 sort -u "$work/all" | while read -r crate version sum; do
     url=https://static.crates.io/crates/$crate/$crate-$version.crate
-    wget -q -O "$work/crate" "$url"
+    get "$work/crate" "$url"
     verify "$sum" "$work/crate" "$url"
     files=$(tar -tzf "$work/crate" | grep -iE '^[^/]+/(licen[cs]e|copying|notice|unlicense|copyright)[^/]*$' || true)
     if [ -z "$files" ]; then

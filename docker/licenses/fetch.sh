@@ -15,12 +15,22 @@ set -eu
 manifest=$1
 outdir=$2
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$tmp" "$tmp.base64"' EXIT
+
+# Servers reset a connection now and then, so a download gets five tries
+get() {
+    for pause in 1 2 4 8 0; do
+        wget -q -T 30 -O "$1" "$2" && return
+        sleep "$pause"
+    done
+    echo "download failed: $2" >&2
+    return 1
+}
 
 grep -v -e '^#' -e '^[[:space:]]*$' "$manifest" | while read -r dir sum url; do
     case $url in
-        *'?format=TEXT') wget -q -O - "$url" | base64 -d > "$tmp" ;;
-        *) wget -q -O "$tmp" "$url" ;;
+        *'?format=TEXT') get "$tmp.base64" "$url" && base64 -d < "$tmp.base64" > "$tmp" ;;
+        *) get "$tmp" "$url" ;;
     esac
     echo "$sum  $tmp" | sha256sum -c - > /dev/null 2>&1 || { echo "checksum mismatch: $url" >&2; exit 1; }
 
