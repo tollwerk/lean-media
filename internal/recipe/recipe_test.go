@@ -48,6 +48,8 @@ func TestReadRejectsInvalidRecipes(t *testing.T) {
 	cases := []string{
 		`{"widths":[0]}`,
 		`{"widths":[70000]}`,
+		`{"video":-1}`,
+		`{"video":70000}`,
 		`{"formats":["gif"]}`,
 		`{"target":0}`,
 		`{"target":101}`,

@@ -14,7 +14,7 @@ lean-media analyzes a medium (image, vector graphic, video, audio) and produces 
 ## Non-goals
 
 - Upload handling, authentication, user interfaces and delivery of the files to browsers; the caller does that.
-- Transcoding video or audio to other codecs.
+- Transcoding video or audio to other codecs. An animated GIF becomes a video on request, see [Video of an animation](#video-of-an-animation).
 - Editing images beyond crop and scale.
 
 ## Terms
@@ -37,7 +37,7 @@ lean-media analyzes a medium (image, vector graphic, video, audio) and produces 
 | --- | --- | --- | --- | --- |
 | Photo | JPEG always; PNG, WebP, AVIF, JPEG XL without transparency and with more than 256 colors | JPEG with jpegli | AVIF, JPEG XL, WebP (lossy) | yes |
 | Graphic | PNG, GIF (single frame), WebP, AVIF, JPEG XL with transparency or at most 256 colors | PNG with oxipng, or PNG8 with pngquant if it reaches the target | AVIF, JPEG XL lossless and lossy, WebP lossless and lossy, PNG8 | only without transparency |
-| Animation | GIF, PNG (APNG), WebP, AVIF (image sequence) and JPEG XL with several frames | the input unchanged | none | no |
+| Animation | GIF, PNG (APNG), WebP, AVIF (image sequence) and JPEG XL with several frames | the input unchanged | GIF, on request: a silent video in AV1 and VP9 | no |
 | Vector graphic | SVG | SVG with SVGO; the input unchanged if SVGO fails or does not shrink it | none | no |
 | Video | MP4, MOV, M4V, WebM, OGV | none | MP4 family: the file with its index (`moov`) moved to the front, if it is at the end | no |
 | Audio | MP3, M4A, OGG, WAV | none | M4A: as for MP4 | no |
@@ -53,6 +53,16 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 - A recipe may set its own target score for photos. Graphics keep theirs, as their text and lines show every loss.
 - **Small renditions:** SSIMULACRA 2 needs at least 8 × 8 pixels. A rendition with an edge under 8 pixels gets only its fallback, without measurement: a photo as JPEG with jpegli at quality 85, a graphic losslessly with oxipng. Every candidate format of the recipe is rejected as `too small to measure`.
 
+## Video of an animation
+
+With `video` in the recipe, an animated GIF also becomes a silent video in two formats: AV1 in MP4 with libaom and VP9 in WebM with libvpx. The smaller file comes first, so a caller offers them in the order of the report and lets the browser choose.
+
+- **Size:** at most as wide as `video` says, never enlarged, both edges rounded to even numbers. The video shows the whole image; crops and widths of the recipe do not apply.
+- **Quality:** fixed, CRF 24 for AV1 and CRF 22 for VP9. The maintainer chose both by eye on the animations of tollwerk.de, AV1 on files of SVT-AV1 with CRF 30; CRF 24 of libaom scores the same or better on average, and libaom keeps the time of the last frame, which SVT-AV1 loses. SSIMULACRA 2 rates single images and judges the coarse grid of dots of a GIF as detail, so no search runs.
+- **Frames:** every frame keeps its time, the last one included. The video holds no loop; repeating it is up to the caller.
+- **Transparency:** transparent pixels become white.
+- **No gain:** a video that is not smaller than the GIF is rejected as `larger than fallback`. A failed encoder is rejected as `tool failed` and does not fail the job.
+
 ## Recipe
 
 ```json
@@ -62,7 +72,8 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
   "formats": ["jxl", "avif", "webp", "png8"],
   "target": null,
   "preview": true,
-  "upscale": false
+  "upscale": false,
+  "video": 1200
 }
 ```
 
@@ -71,6 +82,7 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 - **Formats** limit the candidates (`jxl`, `avif`, `webp`, `png8`); the default is all of them. The fallback is always produced.
 - **Target** overrides the default quality target of photos.
 - **Preview** asks for the preview of a photo or an opaque graphic; the default is true.
+- **Video** asks for the video of an animated GIF and is its largest width in pixels; without it there is none. It has no effect on other media.
 - Two recipes with the same values are the same recipe: lean-media identifies a recipe by the SHA-256 of its normalized form, with sorted widths and formats. Missing and empty widths are the same.
 
 ## Command line
@@ -163,14 +175,14 @@ The store keeps data only as long as the caller needs it. The caller fetches the
 - With the reference target of photos, each rendition carries the score of its own JPEG reference as `target`; a fixed target, from the recipe for photos or the default for graphics, stands in `results[].target.score`.
 - `colorSpace` is the color model of the input: `rgb`, `gray` or `cmyk`. `iccProfile` is the description of an embedded profile.
 - `errors` lists every failed tool call with the tool, its exit code and the last lines of its error output. A failed candidate never fails the job; a failed fallback does.
-- For video and audio, `analysis` holds container, duration, bit rate and streams with codec, size, frame rate, sample rate and channels; for the MP4 family also `index` (`front`, `end` or `none`). `results` then holds the faststart file as `faststart` if one was needed; it keeps the extension `.mp4`, `.m4v`, `.m4a` or `.mov` of the input, any other becomes `.mp4`. A vector graphic has its SVGO result as `vector`, an animation one rendition whose fallback is the unchanged input in its own format.
+- For video and audio, `analysis` holds container, duration, bit rate and streams with codec, size, frame rate, sample rate and channels; for the MP4 family also `index` (`front`, `end` or `none`). `results` then holds the faststart file as `faststart` if one was needed; it keeps the extension `.mp4`, `.m4v`, `.m4a` or `.mov` of the input, any other becomes `.mp4`. A vector graphic has its SVGO result as `vector`, an animation one rendition whose fallback is the unchanged input in its own format. The videos of an animated GIF are in `video`, with `width`, `height`, `variants` ordered by `bytes` and `rejected`; the files are `video-<width>.mp4` and `video-<width>.webm`, their formats `av1` and `vp9`.
 - `frames` is the number of frames; it is missing for an animated JPEG XL, whose frames only a decoder counts. `bitDepth` comes from the header of the file; for AVIF and JPEG XL it is missing when the header does not tell it.
 - `metadata` stands for JPEG, PNG and WebP; for the other formats it is missing, because lean-media does not read their metadata.
 - The schema lives in `docs/info.schema.json` and is versioned with the program.
 
 ## Metadata
 
-- Renditions, variants and previews carry no metadata: no EXIF, no XMP, no GPS. Colors are converted to sRGB and the profile is dropped, like TYPO3 does.
+- Renditions, variants, previews and the videos of an animation carry no metadata: no EXIF, no XMP, no GPS. Colors are converted to sRGB and the profile is dropped, like TYPO3 does.
 - Files that keep the input or only reorder it keep its metadata, location included: an animation, the SVG when SVGO fails or does not shrink it, and the faststart copy.
 - The input keeps everything, location included. No output file ever replaces the input; lean-media refuses an output name that is the input itself.
 
@@ -186,7 +198,8 @@ The store keeps data only as long as the caller needs it. The caller fetches the
 | SVGO 4 on Node.js | SVG | MIT | 67 MB |
 | primitive | preview | MIT | to be measured |
 | libvips, minimal build: JPEG, PNG, GIF, WebP, lcms, highway | decode, crop, scale, convert to sRGB | LGPL-2.1 | to be measured; the Alpine package with all loaders is 61 MB |
-| ffprobe, minimal build: demuxers and parsers only | analysis of video and audio | LGPL-2.1 | to be measured; the Alpine package of ffmpeg is 133 MB |
+| ffmpeg and ffprobe, minimal build: GIF decoder, scaler, the encoders below, demuxers and parsers | video of an animation; analysis of video and audio | LGPL-2.1 | 5.7 MB without the encoders; the Alpine package of ffmpeg is 133 MB |
+| libaom, libvpx | encoders of ffmpeg for AV1 and VP9 | BSD-2-Clause, BSD-3-Clause | libaom comes with libavif; libvpx 3.3 MB |
 
 Sizes measured on 22 December 2026 as installed size of the Alpine 3.24 packages, except where marked. The image is built FROM Alpine, runs as an unprivileged user and has a self-test that calls every tool once.
 
@@ -209,7 +222,7 @@ Approved by the maintainer on 22 December 2026:
 - The command line, the HTTP endpoints and the info document as specified above.
 - pngquant (GPL-3.0) is part of the image as a separate program; lean-media itself is MIT licensed.
 - The image holds the license texts of the parts built for it, a list of sources and a written offer of the complete source of every part under the GPL or the LGPL in `/usr/share/licenses`.
-- Minimal builds of libvips, with highway, and ffprobe instead of the Alpine packages, to keep the image small.
+- Minimal builds of libvips, with highway, and FFmpeg instead of the Alpine packages, to keep the image small.
 - The build runs `apk upgrade`, so security updates of the Alpine base reach the image, at 7.4 MB and at the price of builds that are not identical bit for bit.
 - Files that keep the input or only reorder it keep its metadata (see Metadata), as the original does.
 - Grayscale images other than JPEG count as graphics, as the table of kinds says.
@@ -219,6 +232,14 @@ Approved by the maintainer on 22 December 2026:
 - Renditions with an edge under 8 pixels get only the fallback, without measurement (see Quality target).
 - The image holds the license text of every part, the Alpine packages and the Rust crates of oxipng and pngquant included, and the texts of GPL-2.0, GPL-3.0 and LGPL-2.1.
 - The store keeps nothing longer than needed: the caller deletes a fetched result, and data nobody deletes goes after 24 hours (see Retention).
+
+Approved by the maintainer on 28 December 2026:
+
+- Animated GIF becomes a video in AV1 and VP9 on request. No H.264: its encoder x264 is under the GPL, and its files are larger.
+
+Provisional, 28 December 2026:
+
+- libaom instead of SVT-AV1 for the video of an animation, with CRF 24 at the quality the maintainer chose.
 
 Provisional, 22 December 2026, to be confirmed by the maintainer:
 

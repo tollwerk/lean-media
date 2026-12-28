@@ -61,6 +61,9 @@ libjpeg-turbo 2189dc45a8fe96204069f8124caa53a148dfdc193f50f584c6ca7849a6072872 h
 libjpeg-turbo 75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6 https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/3.1.3/README.ijg
 # libpng 1.6.59: Libpng
 libpng bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526 https://raw.githubusercontent.com/pnggroup/libpng/v1.6.59/LICENSE
+# libvpx 1.15.2: BSD-3-Clause
+libvpx 8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615 https://raw.githubusercontent.com/webmproject/libvpx/v1.15.2/LICENSE
+libvpx cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c https://raw.githubusercontent.com/webmproject/libvpx/v1.15.2/PATENTS
 # libwebp 1.6.0 (libwebp, libwebp-tools, libwebpdemux, libwebpmux, libsharpyuv): BSD-3-Clause
 libwebp 5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf https://raw.githubusercontent.com/webmproject/libwebp/v1.6.0/COPYING
 libwebp cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c https://raw.githubusercontent.com/webmproject/libwebp/v1.6.0/PATENTS

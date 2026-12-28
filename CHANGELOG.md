@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file. The format foll
 - `DELETE /media/{sha256}/results/{recipe}` for the caller to delete a fetched result; data nobody deletes goes after 24 hours.
 - Animations in PNG, WebP, AVIF and JPEG XL stay unchanged, like animated GIF.
 - A CycloneDX file in the image names libjxl, libvips and FFmpeg for the SBOM; the image holds the license text of every part.
+- `video` in the recipe turns an animated GIF into a silent video in AV1 and VP9 (#1).
 
 ### Changed
 

@@ -1,5 +1,5 @@
 // Package recipe reads, checks and identifies the recipe of an optimization:
-// crops, widths, formats, quality target, preview and upscaling.
+// crops, widths, formats, quality target, preview, upscaling and video.
 package recipe
 
 import (
@@ -52,6 +52,8 @@ type Recipe struct {
 	Widths  []int    `json:"widths"`
 	Formats []string `json:"formats"`
 	Upscale bool     `json:"upscale"`
+	// Video is the largest width of the video of an animated GIF; zero means no video.
+	Video int `json:"video,omitempty"`
 }
 
 // Default returns the recipe used without one: one crop, the full width,
@@ -106,6 +108,9 @@ func (r *Recipe) Validate() error {
 		if w < 1 || w > maxWidth {
 			return fmt.Errorf("%w: width %d", ErrInvalid, w)
 		}
+	}
+	if r.Video < 0 || r.Video > maxWidth {
+		return fmt.Errorf("%w: video width %d", ErrInvalid, r.Video)
 	}
 	for _, f := range r.Formats {
 		if !slices.Contains(AllFormats, f) {

@@ -101,20 +101,7 @@
                 "target": {"type": "number"},
                 "fallback": {"$ref": "#/$defs/encoding"},
                 "variants": {"type": "array", "items": {"$ref": "#/$defs/encoding"}},
-                "rejected": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "required": ["format", "reason"],
-                    "additionalProperties": false,
-                    "properties": {
-                      "format": {"type": "string"},
-                      "bytes": {"type": "integer", "minimum": 0},
-                      "score": {"type": "number"},
-                      "reason": {"enum": ["larger than fallback", "larger than another candidate of the same format", "target not reached", "tool failed", "too small to measure"]}
-                    }
-                  }
-                }
+                "rejected": {"type": "array", "items": {"$ref": "#/$defs/rejected"}}
               }
             }
           },
@@ -130,6 +117,17 @@
           },
           "vector": {"$ref": "#/$defs/encoding"},
           "faststart": {"$ref": "#/$defs/encoding"},
+          "video": {
+            "type": "object",
+            "required": ["width", "height", "variants", "rejected"],
+            "additionalProperties": false,
+            "properties": {
+              "width": {"type": "integer", "minimum": 2},
+              "height": {"type": "integer", "minimum": 2},
+              "variants": {"type": "array", "items": {"$ref": "#/$defs/encoding"}},
+              "rejected": {"type": "array", "items": {"$ref": "#/$defs/rejected"}}
+            }
+          },
           "errors": {
             "type": "array",
             "items": {
@@ -148,6 +146,17 @@
     }
   },
   "$defs": {
+    "rejected": {
+      "type": "object",
+      "required": ["format", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"type": "string"},
+        "bytes": {"type": "integer", "minimum": 0},
+        "score": {"type": "number"},
+        "reason": {"enum": ["larger than fallback", "larger than another candidate of the same format", "target not reached", "tool failed", "too small to measure"]}
+      }
+    },
     "encoding": {
       "type": "object",
       "required": ["file", "format", "tool", "bytes"],
@@ -156,7 +165,7 @@
         "file": {"type": "string"},
         "format": {"type": "string"},
         "tool": {"type": "string", "description": "the tool and its version"},
-        "setting": {"type": "string", "description": "q<n> for a quality, lossless or palette"},
+        "setting": {"type": "string", "description": "q<n> for a quality, crf<n> for a video, lossless or palette"},
         "bytes": {"type": "integer", "minimum": 0},
         "score": {"type": "number"}
       }

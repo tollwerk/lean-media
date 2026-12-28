@@ -60,6 +60,7 @@ var All = []Tool{
 	{Name: "pngquant", Args: []string{"--version"}, Pattern: semver},
 	{Name: "svgo", Args: []string{"--version"}, Pattern: semver},
 	{Name: "primitive", Args: []string{"-i", "{dir}/sample.png", "-o", "{dir}/sample.svg", "-n", "1", "-s", "8"}, BuildInfo: true},
+	{Name: "ffmpeg", Args: []string{"-version"}, Pattern: semver},
 	{Name: "ffprobe", Args: []string{"-version"}, Pattern: semver},
 }
 

@@ -66,7 +66,7 @@ func TestEveryToolOfTheListHasAName(t *testing.T) {
 			t.Fatal("tool without name")
 		}
 	}
-	if len(tools.All) != 15 {
+	if len(tools.All) != 16 {
 		t.Fatalf("got %d tools", len(tools.All))
 	}
 }

@@ -74,6 +74,7 @@ type Result struct {
 	Preview    *Preview    `json:"preview,omitempty"`
 	Faststart  *Encoding   `json:"faststart,omitempty"`
 	Vector     *Encoding   `json:"vector,omitempty"`
+	Video      *Video      `json:"video,omitempty"`
 	Recipe     string      `json:"recipe"`
 	Created    string      `json:"created"`
 	Target     *Target     `json:"target,omitempty"`
@@ -100,6 +101,14 @@ type Rendition struct {
 	// Target is the score of the JPEG reference of this rendition, when the
 	// target comes from the reference.
 	Target float64 `json:"target,omitempty"`
+}
+
+// Video is an animated GIF as silent video, the smallest file first.
+type Video struct {
+	Variants []Encoding `json:"variants"`
+	Rejected []Rejected `json:"rejected"`
+	Width    int        `json:"width"`
+	Height   int        `json:"height"`
 }
 
 // Encoding is a produced file.

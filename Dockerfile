@@ -106,30 +106,33 @@ RUN wget -q -O /vips.tar.xz "https://github.com/libvips/libvips/releases/downloa
  && install -D -m 0644 LICENSE /out/licenses/libvips/LICENSE \
  && install -D -m 0644 libvips/foreign/libnsgif/COPYING /out/licenses/libvips/libnsgif/COPYING
 
-# ffprobe: LGPL, one static program with only the demuxers, parsers and the
-# file protocol for the containers lean-media recognizes: MP4, Matroska and
-# WebM, Ogg, MP3 and WAV
-FROM ${ALPINE} AS ffprobe
+# FFmpeg: LGPL, with only the parts lean-media uses: ffprobe with the demuxers
+# and parsers of the containers lean-media recognizes, MP4, Matroska and WebM,
+# Ogg, MP3 and WAV; ffmpeg with the GIF decoder, the scaler and the encoders
+# libaom and libvpx from Alpine, for the video of an animated GIF
+FROM ${ALPINE} AS ffmpeg
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 ARG FFMPEG_VERSION
 ARG FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
-RUN apk add --no-cache build-base
+RUN apk add --no-cache build-base pkgconf aom-dev libvpx-dev
 WORKDIR /ffmpeg
 RUN wget -q -O /ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
  && echo "${FFMPEG_SHA256}  /ffmpeg.tar.xz" | sha256sum -c - \
  && tar -xJf /ffmpeg.tar.xz --strip-components=1 \
  && ./configure \
         --disable-everything --disable-autodetect --disable-network \
-        --disable-programs --enable-ffprobe \
-        --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \
-        --disable-doc --disable-debug --disable-x86asm --enable-small \
+        --disable-programs --enable-ffmpeg --enable-ffprobe \
+        --disable-avdevice --disable-doc --disable-debug --disable-x86asm --enable-small \
         --enable-protocol=file \
-        --enable-demuxer=mov,matroska,ogg,mp3,wav \
-        --enable-parser=aac,ac3,av1,flac,h264,hevc,mpeg4video,mpegaudio,opus,vorbis,vp3,vp8,vp9 \
-        --extra-ldflags=-static \
- && make -j"$(nproc)" ffprobe \
- && mkdir -p /out \
- && install -s -m 0755 ffprobe /out/ \
+        --enable-demuxer=gif,mov,matroska,ogg,mp3,wav \
+        --enable-parser=aac,ac3,av1,flac,gif,h264,hevc,mpeg4video,mpegaudio,opus,vorbis,vp3,vp8,vp9 \
+        --enable-decoder=gif --enable-filter=scale,format \
+        --enable-libaom --enable-encoder=libaom_av1 \
+        --enable-libvpx --enable-encoder=libvpx_vp9 \
+        --enable-muxer=mp4,webm \
+ && make -j"$(nproc)" ffmpeg ffprobe \
+ && mkdir -p /out/bin \
+ && install -s -m 0755 ffmpeg ffprobe /out/bin/ \
  && install -D -m 0644 COPYING.LGPLv2.1 /out/licenses/ffmpeg/COPYING.LGPLv2.1 \
  && install -m 0644 LICENSE.md /out/licenses/ffmpeg/LICENSE.md
 
@@ -183,7 +186,7 @@ EOF
 FROM ${ALPINE}
 RUN apk upgrade --no-cache \
  && apk add --no-cache \
-        brotli-libs expat glib lcms2 libexif libhwy libjpeg-turbo libpng libstdc++ libwebp \
+        aom-libs brotli-libs expat glib lcms2 libexif libhwy libjpeg-turbo libpng libstdc++ libvpx libwebp \
         libavif-apps~1.4.1 libwebp-tools~1.6.0 oxipng~9.1.5 pngquant~3.0.3 nodejs~24.24.0 icu-data-en \
  && addgroup -S -g 10001 lean-media \
  && adduser -S -D -H -u 10001 -G lean-media -h /var/lib/lean-media lean-media \
@@ -194,7 +197,7 @@ COPY --from=vips /out/lib/ /usr/local/lib/
 COPY --from=vips /out/bin/ /usr/local/bin/
 COPY --from=jxl /out/lib/ /usr/local/lib/
 COPY --from=jxl /out/bin/ /usr/local/bin/
-COPY --from=ffprobe /out/ffprobe /usr/local/bin/
+COPY --from=ffmpeg /out/bin/ /usr/local/bin/
 COPY --from=primitive /out/primitive /usr/local/bin/
 COPY --from=svgo /svgo/node_modules/ /usr/local/lib/svgo/node_modules/
 COPY --from=go /out/lean-media /usr/local/bin/
@@ -202,7 +205,7 @@ COPY --from=go /out/licenses/ /usr/share/licenses/
 COPY --from=primitive /out/licenses/ /usr/share/licenses/
 COPY --from=jxl /out/licenses/ /usr/share/licenses/
 COPY --from=vips /out/licenses/ /usr/share/licenses/
-COPY --from=ffprobe /out/licenses/ /usr/share/licenses/
+COPY --from=ffmpeg /out/licenses/ /usr/share/licenses/
 COPY --from=licenses /out/licenses/ /usr/share/licenses/
 COPY docker/SOURCES.md /usr/share/licenses/
 COPY --from=sbom /out/built-from-source.cdx.json /usr/local/share/sbom/

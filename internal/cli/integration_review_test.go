@@ -150,6 +150,51 @@ func TestIntegrationAnimationsOfEveryFormatStayUnchanged(t *testing.T) {
 	}
 }
 
+func TestIntegrationAnAnimatedGIFBecomesAVideo(t *testing.T) {
+	dir := t.TempDir()
+	// faint noise in similar grays: a GIF holds it badly, so the videos are smaller
+	grays := make(color.Palette, 64)
+	for i := range grays {
+		grays[i] = color.Gray{Y: uint8(100 + i/4)}
+	}
+	all := &gif.GIF{}
+	state := uint32(1)
+	for range 4 {
+		p := image.NewPaletted(image.Rect(0, 0, 321, 201), grays)
+		for k := range p.Pix {
+			state = state*1664525 + 1013904223
+			p.Pix[k] = uint8(state >> 26)
+		}
+		all.Image = append(all.Image, p)
+		all.Delay = append(all.Delay, 10)
+	}
+	// the last frame stays longest, and the video must keep its time
+	all.Delay[3] = 170
+	var b bytes.Buffer
+	if err := gif.EncodeAll(&b, all); err != nil {
+		t.Fatal(err)
+	}
+	in, recipe, out := filepath.Join(dir, "a.gif"), filepath.Join(dir, "recipe.json"), t.TempDir()
+	for path, data := range map[string][]byte{in: b.Bytes(), recipe: []byte(`{"video":1200}`)} {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var result report.Result
+	if err := json.Unmarshal(runReal(t, "optimize", in, "--recipe", recipe, "--out", out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Video == nil || len(result.Video.Variants) != 2 || len(result.Errors) != 0 {
+		t.Fatalf("video = %+v, errors = %+v", result.Video, result.Errors)
+	}
+	for _, v := range result.Video.Variants {
+		a := info(t, filepath.Join(out, v.File)).Analysis
+		if a.Kind != report.KindVideo || len(a.Streams) != 1 || a.Streams[0].Codec != v.Format || a.Width != 320 || a.Height != 200 || a.Duration < 1.95 || a.Duration > 2.05 || a.Index == "end" {
+			t.Errorf("%s: %+v", v.File, a)
+		}
+	}
+}
+
 func TestIntegrationBitDepthOfJPEGXL(t *testing.T) {
 	img := image.NewNRGBA64(image.Rect(0, 0, 64, 48))
 	for y := range 48 {

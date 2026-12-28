@@ -1,6 +1,7 @@
 // Package optimize produces the smallest files of a medium that keep the
 // quality target: renditions with fallback and variants for images, the SVGO
-// result for vector graphics and a reordered file for MP4.
+// result for vector graphics, videos for animated GIF and a reordered file for
+// MP4.
 package optimize
 
 import (
@@ -83,7 +84,9 @@ func (o *Optimizer) Optimize(ctx context.Context, m *analyze.Medium, r *recipe.R
 	case report.KindVector:
 		result.Vector, err = j.vector(ctx)
 	case report.KindAnimation:
-		result.Renditions, err = j.animation()
+		if result.Renditions, err = j.animation(); err == nil {
+			result.Video, err = j.video(ctx)
+		}
 	case report.KindVideo, report.KindAudio:
 		result.Faststart, err = j.faststart()
 	default:
