@@ -100,9 +100,7 @@ func TestAJobThatEndedTheServiceThreeTimesFails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = s.Run(ctx, 1) }()
+	start(t, s, 1)
 	if j := waitFor(t, s, crashing.ID, store.Failed); !strings.Contains(j.Error, "ended 3 times") {
 		t.Fatalf("job = %+v", j)
 	}
@@ -157,9 +155,7 @@ func TestAJobQueuedBeforeTheStartRunsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the job is in the queue and among the unfinished jobs of the store
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = s.Run(ctx, 2) }()
+	start(t, s, 2)
 	waitFor(t, s, j.ID, store.Done)
 	time.Sleep(100 * time.Millisecond)
 	if after, err := s.Store.Job(j.ID); err != nil || after.Starts != 1 {

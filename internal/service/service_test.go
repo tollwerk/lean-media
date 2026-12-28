@@ -209,6 +209,19 @@ func waitFor(t *testing.T, s *service.Service, id, state string) store.Job {
 	return store.Job{}
 }
 
+// start runs the service until the test ends and waits for it, as it writes
+// into the folder of the test until it has stopped.
+func start(t *testing.T, s *service.Service, workers int) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	var running sync.WaitGroup
+	running.Go(func() { _ = s.Run(ctx, workers) })
+	t.Cleanup(func() {
+		cancel()
+		running.Wait()
+	})
+}
+
 func TestUnfinishedJobsRunAfterARestart(t *testing.T) {
 	s, root := newService(t)
 	j, err := s.Submit(animation(t, root, "a.gif"), nil)
@@ -219,10 +232,8 @@ func TestUnfinishedJobsRunAfterARestart(t *testing.T) {
 	if err := s.Store.PutJob(&store.Job{ID: strings.Repeat("e", 32), State: store.Running, Path: "/gone", Spec: json.RawMessage(`{"widths":[0]}`)}); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() { _ = restarted.Run(ctx, 1) }()
+	start(t, restarted, 1)
 	waitFor(t, restarted, j.ID, store.Done)
-	cancel()
 }
 
 func TestSubmitReturnsTheUnfinishedJobOfTheSameWork(t *testing.T) {
@@ -249,9 +260,7 @@ func TestSubmitReturnsTheUnfinishedJobOfTheSameWork(t *testing.T) {
 	if again, err := restarted.Submit(path, nil); err != nil || again.ID != first.ID {
 		t.Fatalf("same work after a restart: %+v, %v", again, err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = restarted.Run(ctx, 1) }()
+	start(t, restarted, 1)
 	waitFor(t, restarted, first.ID, store.Done)
 	if err := restarted.Delete(first.SHA256, first.Recipe); err != nil {
 		t.Fatal(err)
@@ -326,9 +335,7 @@ func TestHTTPInterface(t *testing.T) {
 	if err := json.Unmarshal(body, &j); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = s.Run(ctx, 1) }()
+	start(t, s, 1)
 	waitFor(t, s, j.ID, store.Done)
 
 	checks := []struct {
