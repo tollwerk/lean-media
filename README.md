@@ -42,10 +42,9 @@ lean-media is written in Go without third-party modules. The tests replace the t
 
 ```sh
 go test -race ./...
-php ~/projects/guidelines/bin/guidelines gate
 ```
 
-The integration tests carry the build tag `integration` and run the real tools in the image. The pipeline builds the image, runs them in it and sends the SBOM of the image to Dependency-Track. Locally:
+The integration tests carry the build tag `integration` and run the real tools in the image. To build the image and run them in it:
 
 ```sh
 docker build -t lean-media:dev .
@@ -55,8 +54,6 @@ docker run --rm --network none --read-only --tmpfs /tmp \
   -v "$PWD/internal/cli/testdata:/var/lib/lean-media/testdata:ro" \
   --entrypoint integration.test lean-media:dev -test.v
 ```
-
-The project follows the [tollwerk guidelines](https://code.tollwerk.net/tollwerk/guidelines); see [AGENTS.md](AGENTS.md).
 
 ## License
 

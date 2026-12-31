@@ -8,7 +8,7 @@ import (
 	"runtime/debug"
 	"testing"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/mp4"
+	"github.com/tollwerk/lean-media/internal/mp4"
 )
 
 func box(kind string, payload ...[]byte) []byte {

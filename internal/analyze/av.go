@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/mp4"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/mp4"
+	"github.com/tollwerk/lean-media/internal/report"
 )
 
 type probe struct {

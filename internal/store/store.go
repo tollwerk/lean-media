@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/report"
 )
 
 const (

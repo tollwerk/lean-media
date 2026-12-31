@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/optimize"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run/runtest"
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/optimize"
+	"github.com/tollwerk/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/run/runtest"
 )
 
 func optimizer(t *testing.T, s *runtest.Script) *optimize.Optimizer {

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"sync"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/report"
 )
 
 const (

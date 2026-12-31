@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/report"
 )
 
 // Markers and tags read from JPEG, PNG, WebP, EXIF and ICC data.

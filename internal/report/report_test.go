@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/report"
 )
 
 // properties collects every property name defined anywhere in the schema.

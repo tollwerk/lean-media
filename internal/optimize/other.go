@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/mp4"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/mp4"
+	"github.com/tollwerk/lean-media/internal/report"
 )
 
 // Settings of the preview, as tollwerk.de uses them since 2019: 20 ellipses,

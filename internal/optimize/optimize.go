@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/work"
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/run"
+	"github.com/tollwerk/lean-media/internal/work"
 )
 
 // Self names lean-media in the tool field of files it writes itself.

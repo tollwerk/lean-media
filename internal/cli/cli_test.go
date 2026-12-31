@@ -18,10 +18,10 @@ import (
 	"strings"
 	"testing"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/cli"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run/runtest"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/tools"
+	"github.com/tollwerk/lean-media/internal/cli"
+	"github.com/tollwerk/lean-media/internal/run"
+	"github.com/tollwerk/lean-media/internal/run/runtest"
+	"github.com/tollwerk/lean-media/internal/tools"
 )
 
 var testTools = []tools.Tool{{Name: "cjxl", Args: []string{"--version"}, Pattern: nil}}

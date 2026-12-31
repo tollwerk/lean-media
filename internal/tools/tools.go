@@ -17,7 +17,7 @@ import (
 	"strings"
 	"sync"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
+	"github.com/tollwerk/lean-media/internal/run"
 )
 
 // Tool is one external program and the call that checks it.

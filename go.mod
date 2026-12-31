@@ -1,3 +1,3 @@
-module code.tollwerk.net/joschi-kuphal/lean-media
+module github.com/tollwerk/lean-media
 
 go 1.27.5

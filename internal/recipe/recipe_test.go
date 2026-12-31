@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/recipe"
 )
 
 func TestDefaultHasOneCropAllFormatsAndAPreview(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/report"
 )
 
 // animationMarkers reveal SMIL or CSS animation in an SVG document.

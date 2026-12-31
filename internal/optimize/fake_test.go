@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run/runtest"
+	"github.com/tollwerk/lean-media/internal/run"
+	"github.com/tollwerk/lean-media/internal/run/runtest"
 )
 
 // toolbox imitates the tools: every encoder writes a file whose size grows

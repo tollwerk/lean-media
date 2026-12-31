@@ -6,9 +6,9 @@ import (
 	"regexp"
 	"testing"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run/runtest"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/tools"
+	"github.com/tollwerk/lean-media/internal/run"
+	"github.com/tollwerk/lean-media/internal/run/runtest"
+	"github.com/tollwerk/lean-media/internal/tools"
 )
 
 func TestCheckReadsVersionsAndReportsFailures(t *testing.T) {

@@ -12,9 +12,9 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/work"
+	"github.com/tollwerk/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/run"
+	"github.com/tollwerk/lean-media/internal/work"
 )
 
 // ErrUnsupported reports a file of a format lean-media does not handle.

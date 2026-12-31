@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/work"
+	"github.com/tollwerk/lean-media/internal/work"
 )
 
 func age(t *testing.T, path string) {

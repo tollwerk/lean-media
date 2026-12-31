@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/mp4"
+	"github.com/tollwerk/lean-media/internal/mp4"
 )
 
 // webpAnimated and webpAlpha are flags of the VP8X header of WebP.

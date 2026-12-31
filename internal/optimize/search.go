@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/recipe"
 )
 
 // Range of the quality setting searched by bisection, as in the measurement

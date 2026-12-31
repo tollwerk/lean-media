@@ -4,7 +4,7 @@ lean-media is licensed under the MIT License. The image contains third-party pro
 
 | Part | License | Source |
 | --- | --- | --- |
-| lean-media | MIT | <https://code.tollwerk.net/joschi-kuphal/lean-media>, the tag of the image version |
+| lean-media | MIT | <https://github.com/tollwerk/lean-media>, the tag of the image version |
 | libjxl 0.11.2: cjpegli, cjxl, djxl, ssimulacra2 | BSD-3-Clause | <https://github.com/libjxl/libjxl/tree/v0.11.2> |
 | libvips 8.19.0 | LGPL-2.1-or-later | <https://github.com/libvips/libvips/releases/tag/v8.19.0>, the release archive with the SHA-256 and build configuration in the Dockerfile of lean-media |
 | FFmpeg 9.1, minimal ffmpeg and ffprobe | LGPL-2.1-or-later | <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz>, with the SHA-256 and build configuration in the Dockerfile of lean-media |
@@ -15,4 +15,4 @@ lean-media is licensed under the MIT License. The image contains third-party pro
 
 ## Written offer of the source
 
-On request, the maintainer of lean-media, Joschi Kuphal, provides the complete corresponding source code of every part of this image under the GPL or the LGPL, pngquant with the Rust crates it was built with included, for at least three years after the last distribution of the image version, at no charge beyond the cost of providing it. Requests go to the issue tracker at <https://code.tollwerk.net/joschi-kuphal/lean-media/-/issues> and name the image version.
+On request, the maintainer of lean-media, Joschi Kuphal, provides the complete corresponding source code of every part of this image under the GPL or the LGPL, pngquant with the Rust crates it was built with included, for at least three years after the last distribution of the image version, at no charge beyond the cost of providing it. Requests go to the issue tracker at <https://github.com/tollwerk/lean-media/issues> and name the image version.

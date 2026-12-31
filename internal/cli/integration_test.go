@@ -20,9 +20,9 @@ import (
 	"strings"
 	"testing"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/cli"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/tools"
+	"github.com/tollwerk/lean-media/internal/cli"
+	"github.com/tollwerk/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/tools"
 )
 
 // realApp runs the real tools with the real environment.

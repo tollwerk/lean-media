@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/store"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/tools"
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/store"
+	"github.com/tollwerk/lean-media/internal/tools"
 )
 
 // maxBody bounds the size of a request body.

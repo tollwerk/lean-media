@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/cli"
+	"github.com/tollwerk/lean-media/internal/cli"
 )
 
 func TestNegativeLimitsAreUsageErrors(t *testing.T) {

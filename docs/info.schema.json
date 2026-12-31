@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://code.tollwerk.net/joschi-kuphal/lean-media/docs/info.schema.json",
+  "$id": "https://raw.githubusercontent.com/tollwerk/lean-media/main/docs/info.schema.json",
   "title": "lean-media info document",
   "description": "Everything lean-media knows about one medium, as returned by \"lean-media info\" and GET /media/{sha256}.",
   "type": "object",

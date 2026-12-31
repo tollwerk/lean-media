@@ -6,8 +6,8 @@ import (
 	"context"
 	"os"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/cli"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/tools"
+	"github.com/tollwerk/lean-media/internal/cli"
+	"github.com/tollwerk/lean-media/internal/tools"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".

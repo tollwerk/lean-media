@@ -18,12 +18,12 @@ import (
 	"syscall"
 	"time"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/optimize"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/store"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/work"
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/optimize"
+	"github.com/tollwerk/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/store"
+	"github.com/tollwerk/lean-media/internal/work"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
+	"github.com/tollwerk/lean-media/internal/run"
 )
 
 // Handler answers one tool call of the Script.

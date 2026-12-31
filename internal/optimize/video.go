@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"sync"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/report"
 )
 
 // Codecs of the video of an animation.

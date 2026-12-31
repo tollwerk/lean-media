@@ -20,15 +20,15 @@ import (
 	"syscall"
 	"time"
 
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/analyze"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/mp4"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/optimize"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/recipe"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/report"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/run"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/service"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/store"
-	"code.tollwerk.net/joschi-kuphal/lean-media/internal/tools"
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/mp4"
+	"github.com/tollwerk/lean-media/internal/optimize"
+	"github.com/tollwerk/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/report"
+	"github.com/tollwerk/lean-media/internal/run"
+	"github.com/tollwerk/lean-media/internal/service"
+	"github.com/tollwerk/lean-media/internal/store"
+	"github.com/tollwerk/lean-media/internal/tools"
 )
 
 // Exit codes.

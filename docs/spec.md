@@ -48,7 +48,7 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 
 - **Measure:** SSIMULACRA 2 between the rendition decoded from the candidate and the rendition before encoding.
 - **Default target for photos:** the score of the same rendition encoded as JPEG with libjpeg-turbo at quality 85, the output of TYPO3 and most CMS. lean-media computes this reference for every rendition.
-- **Default target for graphics:** a fixed score of 90 (provisional; to be measured on the graphics of tollwerk.de before release). Lossless candidates always reach it.
+- **Default target for graphics:** a fixed score of 90 (provisional). Lossless candidates always reach it.
 - **Search:** for each lossy candidate a bisection over the quality setting of the encoder finds the lowest setting that reaches the target.
 - A recipe may set its own target score for photos. Graphics keep theirs, as their text and lines show every loss.
 - **Small renditions:** SSIMULACRA 2 needs at least 8 × 8 pixels. A rendition with an edge under 8 pixels gets only its fallback, without measurement: a photo as JPEG with jpegli at quality 85, a graphic losslessly with oxipng. Every candidate format of the recipe is rejected as `too small to measure`.
@@ -227,7 +227,7 @@ Approved by the maintainer on 22 December 2026:
 - Files that keep the input or only reorder it keep its metadata (see Metadata), as the original does.
 - Grayscale images other than JPEG count as graphics, as the table of kinds says.
 - Produced files are readable by their owner only (mode 0600); the caller fetches them over HTTP or runs as the same user.
-- The default target for graphics stays 90 until it is measured on the graphics of tollwerk.de before release.
+- The default target for graphics is provisional: 90 has yet to be measured on real graphics.
 - Animations in PNG, WebP, AVIF and JPEG XL stay unchanged like an animated GIF: one rendition, the input as fallback, no variants, no preview.
 - Renditions with an edge under 8 pixels get only the fallback, without measurement (see Quality target).
 - The image holds the license text of every part, the Alpine packages and the Rust crates of oxipng and pngquant included, and the texts of GPL-2.0, GPL-3.0 and LGPL-2.1.
