@@ -64,3 +64,5 @@ lean-media is licensed under the [MIT License](LICENSE.md). The image contains t
 - busybox, glib, libexif and further parts of the Alpine base, GPL-2.0 or LGPL: the Alpine 3.24 packages, source in the Alpine `aports` repository
 
 The image holds the license text of every part, the Alpine packages, npm packages, Go modules and Rust crates included, and the list of sources in `/usr/share/licenses`, together with a written offer: on request, the maintainer provides the complete corresponding source of every part under the GPL or the LGPL for at least three years after the last distribution of an image version. `/usr/local/share/sbom` names the parts built from source for the SBOM of the image.
+
+Copyright 2026 [tollwerk GmbH](https://tollwerk.de) and [Joschi Kuphal](https://jkphl.is)
