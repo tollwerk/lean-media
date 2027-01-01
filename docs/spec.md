@@ -238,16 +238,19 @@ Approved by the maintainer on 28 December 2026:
 
 - Animated GIF becomes a video in AV1 and VP9 on request. No H.264: its encoder x264 is under the GPL, and its files are larger.
 
+Approved by the maintainer on 1 January 2027, as part of the interface of version 1.0.0:
+
+- American spelling throughout, as the shared lint configuration of the guidelines demands: the command is `optimize`, the fields are `colorSpace` and `colors`.
+- A produced file is addressed by recipe and name, because the same name occurs in the results of several recipes.
+- `metadata` is missing for GIF, AVIF and JPEG XL instead of reporting `false`.
+- Environment variables exist for the common options, `--listen` and `--root`, not for `--recipe`, `--width` and `--out`.
+
 Provisional, 28 December 2026:
 
 - libaom instead of SVT-AV1 for the video of an animation, with CRF 24 at the quality the maintainer chose.
 
 Provisional, 22 December 2026, to be confirmed by the maintainer:
 
-- American spelling throughout, as the shared lint configuration of the guidelines demands: the command is `optimize`, the fields are `colorSpace` and `colors`.
-- A produced file is addressed by recipe and name, because the same name occurs in the results of several recipes.
-- `metadata` is missing for GIF, AVIF and JPEG XL instead of reporting `false`.
-- Environment variables exist for the common options, `--listen` and `--root`, not for `--recipe`, `--width` and `--out`.
 - A CycloneDX file in the image, `/usr/local/share/sbom/built-from-source.cdx.json`, names jpegli, libjxl, libavif, libvips and FFmpeg with version and purl, all but jpegli also with their CPE; the pipeline adds the SBOM cataloger of Syft with a variable, so the SBOM of the image lists them. The guidelines stay unchanged.
 - lean-media copies images and vector graphics into the working directory while it hashes them and lets the tools read only the copy; video and audio, up to 4 GB, stay in place and are checked by their change time.
 - A job that ended the service three times fails, and a path that names no regular file gets `400`.
