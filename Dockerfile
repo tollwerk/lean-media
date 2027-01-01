@@ -2,14 +2,16 @@
 # Every tool is pinned: base images by digest, tags with a checked commit,
 # tarballs with SHA-256, Go and npm dependencies with their checksum files in
 # docker/, Alpine packages of tools by version. Their libraries and the
-# security updates of the base follow the Alpine 3.24 branch. Only the build
+# security updates of the base follow the Alpine 3.25 branch. Only the build
 # stages download; nothing in the final image needs the network. The license
 # texts of every part go to /usr/share/licenses.
 
-ARG ALPINE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-ARG GOLANG=golang:1.27-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868
+ARG ALPINE=alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+ARG GOLANG=golang:1.27-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
 # Versions of the parts built from source; the stage sbom names them for Syft
-ARG LIBJXL_VERSION=0.11.2
+ARG JPEGLI_COMMIT=c7d342c25d3587ac0110c915989ad94f414b6c8d
+ARG LIBJXL_VERSION=0.13.0
+ARG LIBAVIF_VERSION=1.4.2
 ARG VIPS_VERSION=8.19.0
 ARG FFMPEG_VERSION=9.1
 
@@ -36,17 +38,55 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' \
         if [ -d "${dir#*=}/licenses" ]; then cp -r "${dir#*=}/licenses" "/out/licenses/primitive/${name}/"; fi; \
     done
 
-# libjxl: cjpegli, cjxl, djxl and ssimulacra2 with the shared libjxl they need.
-# brotli and highway come from Alpine, as do libpng and libjpeg-turbo; the
-# libjpeg-turbo submodule supplies only the headers of jpegli.
+# jpegli: cjpegli alone. It has no releases, so a commit pins it, and it does
+# not tell its version: lean-media reads that from the file beside it.
+# highway, libpng and libjpeg-turbo come from Alpine; the libjpeg-turbo
+# submodule supplies only the headers of jpegli.
+FROM ${ALPINE} AS jpegli
+ARG JPEGLI_COMMIT
+RUN apk add --no-cache build-base cmake git linux-headers \
+        highway-dev libjpeg-turbo-dev libpng-dev zlib-dev
+RUN git init -q /jpegli \
+ && git -C /jpegli fetch -q --depth 1 https://github.com/google/jpegli "${JPEGLI_COMMIT}" \
+ && git -C /jpegli checkout -q "${JPEGLI_COMMIT}" \
+ && git -C /jpegli submodule update --init --depth 1 third_party/libjpeg-turbo third_party/skcms \
+ && cmake -S /jpegli -B /jpegli/build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DBUILD_TESTING=OFF \
+        -DJPEGLI_BUNDLE_LIBPNG=OFF \
+        -DJPEGLI_FORCE_SYSTEM_HWY=ON \
+        -DJPEGLI_ENABLE_SKCMS=ON \
+        -DJPEGLI_ENABLE_JPEGLI_LIBJPEG=OFF \
+        -DJPEGLI_ENABLE_BENCHMARK=OFF \
+        -DJPEGLI_ENABLE_DOXYGEN=OFF \
+        -DJPEGLI_ENABLE_FUZZERS=OFF \
+        -DJPEGLI_ENABLE_JNI=OFF \
+        -DJPEGLI_ENABLE_MANPAGES=OFF \
+        -DJPEGLI_ENABLE_OPENEXR=OFF \
+        -DJPEGLI_ENABLE_SJPEG=OFF \
+        -DJPEGLI_ENABLE_TCMALLOC=OFF \
+ && cmake --build /jpegli/build -j"$(nproc)" --target cjpegli \
+ && install -D -s -m 0755 /jpegli/build/tools/cjpegli /out/bin/cjpegli \
+ && mkdir -p /out/share/lean-media \
+ && version="$(sed -n 's/^set(JPEGLI_M[AI][JN]OR_VERSION \([0-9]*\))/\1/p; s/^set(JPEGLI_PATCH_VERSION \([0-9]*\))/\1/p' /jpegli/lib/CMakeLists.txt | paste -sd .)" \
+ && echo "${version}-$(echo "${JPEGLI_COMMIT}" | cut -c 1-8)" > /out/share/lean-media/cjpegli.version \
+ && grep -qE '^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{8}$' /out/share/lean-media/cjpegli.version \
+ && install -D -m 0644 /jpegli/LICENSE /out/licenses/jpegli/LICENSE \
+ && install -m 0644 /jpegli/PATENTS /out/licenses/jpegli/PATENTS \
+ && install -D -m 0644 /jpegli/third_party/skcms/LICENSE /out/licenses/jpegli/skcms/LICENSE
+
+# libjxl: cjxl, djxl and ssimulacra2 with the shared libjxl they need. brotli
+# and highway come from Alpine, as do libpng and libjpeg-turbo.
 FROM ${ALPINE} AS jxl
 ARG LIBJXL_VERSION
-ARG LIBJXL_COMMIT=332feb17d17311c748445f7ee75c4fb55cc38530
+ARG LIBJXL_COMMIT=5a7da83447212fe4900fc29ce97430b881caa67e
 RUN apk add --no-cache build-base cmake git linux-headers \
         brotli-dev highway-dev libjpeg-turbo-dev libpng-dev zlib-dev
 RUN git clone --depth 1 --branch "v${LIBJXL_VERSION}" https://github.com/libjxl/libjxl /libjxl \
  && test "$(git -C /libjxl rev-parse HEAD)" = "${LIBJXL_COMMIT}" \
- && git -C /libjxl submodule update --init --depth 1 third_party/libjpeg-turbo third_party/skcms \
+ && git -C /libjxl submodule update --init --depth 1 third_party/skcms \
  && cmake -S /libjxl -B /libjxl/build \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
@@ -55,8 +95,6 @@ RUN git clone --depth 1 --branch "v${LIBJXL_VERSION}" https://github.com/libjxl/
         -DJPEGXL_FORCE_SYSTEM_BROTLI=ON \
         -DJPEGXL_FORCE_SYSTEM_HWY=ON \
         -DJPEGXL_ENABLE_DEVTOOLS=ON \
-        -DJPEGXL_ENABLE_JPEGLI=ON \
-        -DJPEGXL_ENABLE_JPEGLI_LIBJPEG=OFF \
         -DJPEGXL_ENABLE_BENCHMARK=OFF \
         -DJPEGXL_ENABLE_DOXYGEN=OFF \
         -DJPEGXL_ENABLE_EXAMPLES=OFF \
@@ -68,16 +106,42 @@ RUN git clone --depth 1 --branch "v${LIBJXL_VERSION}" https://github.com/libjxl/
         -DJPEGXL_ENABLE_SJPEG=OFF \
         -DJPEGXL_ENABLE_TCMALLOC=OFF \
         -DJPEGXL_ENABLE_VIEWERS=OFF \
- && cmake --build /libjxl/build -j"$(nproc)" --target cjpegli cjxl djxl ssimulacra2 \
+ && cmake --build /libjxl/build -j"$(nproc)" --target cjxl djxl ssimulacra2 \
  && mkdir -p /out/bin /out/lib \
- && find /libjxl/build -type f \( -name cjpegli -o -name cjxl -o -name djxl -o -name ssimulacra2 \) \
+ && find /libjxl/build -type f \( -name cjxl -o -name djxl -o -name ssimulacra2 \) \
         -exec install -s -m 0755 {} /out/bin/ \; \
- && cp -P /libjxl/build/lib/libjxl.so.0.11* /libjxl/build/lib/libjxl_cms.so.0.11* \
-        /libjxl/build/lib/libjxl_threads.so.0.11* /out/lib/ \
+ && cp -P /libjxl/build/lib/libjxl.so.0.13* /libjxl/build/lib/libjxl_cms.so.0.13* \
+        /libjxl/build/lib/libjxl_threads.so.0.13* /out/lib/ \
  && strip /out/lib/*.so.*.*.* \
  && install -D -m 0644 /libjxl/LICENSE /out/licenses/libjxl/LICENSE \
  && install -m 0644 /libjxl/PATENTS /out/licenses/libjxl/PATENTS \
  && install -D -m 0644 /libjxl/third_party/skcms/LICENSE /out/licenses/libjxl/skcms/LICENSE
+
+# avifenc without libyuv, whose conversion to YUV 4:4:4 lost accuracy between
+# the versions 0.0.1928 and 0.0.1985 of Alpine 3.24 and 3.25: a photo needed up
+# to 13 % more bytes for the same score, and some never reached a high one. The
+# conversion of libavif itself is exact. avifdec stays that of Alpine.
+FROM ${ALPINE} AS avif
+ARG LIBAVIF_VERSION
+ARG LIBAVIF_COMMIT=c5240fc79fe5c2407e10afd35f5505ef6333ea49
+RUN apk add --no-cache build-base cmake git aom-dev libjpeg-turbo-dev libpng-dev zlib-dev
+RUN git clone --depth 1 --branch "v${LIBAVIF_VERSION}" https://github.com/AOMediaCodec/libavif /libavif \
+ && test "$(git -C /libavif rev-parse HEAD)" = "${LIBAVIF_COMMIT}" \
+ && cmake -S /libavif -B /libavif/build \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DAVIF_BUILD_APPS=ON \
+        -DAVIF_BUILD_TESTS=OFF \
+        -DAVIF_CODEC_AOM=SYSTEM \
+        -DAVIF_CODEC_AOM_DECODE=OFF \
+        -DAVIF_JPEG=SYSTEM \
+        -DAVIF_ZLIBPNG=SYSTEM \
+        -DAVIF_LIBYUV=OFF \
+        -DAVIF_LIBSHARPYUV=OFF \
+        -DAVIF_LIBXML2=OFF \
+ && cmake --build /libavif/build -j"$(nproc)" --target avifenc \
+ && /libavif/build/avifenc --version | grep -q 'libyuv : unavailable' \
+ && install -D -s -m 0755 /libavif/build/avifenc /out/bin/avifenc
 
 # libvips with JPEG, PNG, WebP, EXIF, lcms and the built-in GIF loader only,
 # accelerated with highway, which libjxl needs in the image anyway
@@ -157,7 +221,9 @@ RUN sh /licenses/fetch.sh /licenses/alpine.txt /out/licenses \
 # Syft finds no program built from source; this CycloneDX file names them
 # with version, CPE and purl, and Syft reads it from the image
 FROM ${ALPINE} AS sbom
+ARG JPEGLI_COMMIT
 ARG LIBJXL_VERSION
+ARG LIBAVIF_VERSION
 ARG VIPS_VERSION
 ARG FFMPEG_VERSION
 RUN mkdir -p /out && cat > /out/built-from-source.cdx.json <<EOF
@@ -166,10 +232,17 @@ RUN mkdir -p /out && cat > /out/built-from-source.cdx.json <<EOF
   "specVersion": "1.5",
   "version": 1,
   "components": [
+    {"type": "application", "name": "jpegli", "version": "${JPEGLI_COMMIT}",
+     "purl": "pkg:github/google/jpegli@${JPEGLI_COMMIT}",
+     "licenses": [{"license": {"id": "BSD-3-Clause"}}]},
     {"type": "library", "name": "libjxl", "version": "${LIBJXL_VERSION}",
      "cpe": "cpe:2.3:a:libjxl_project:libjxl:${LIBJXL_VERSION}:*:*:*:*:*:*:*",
      "purl": "pkg:github/libjxl/libjxl@v${LIBJXL_VERSION}",
      "licenses": [{"license": {"id": "BSD-3-Clause"}}]},
+    {"type": "library", "name": "libavif", "version": "${LIBAVIF_VERSION}",
+     "cpe": "cpe:2.3:a:aomedia:libavif:${LIBAVIF_VERSION}:*:*:*:*:*:*:*",
+     "purl": "pkg:github/AOMediaCodec/libavif@v${LIBAVIF_VERSION}",
+     "licenses": [{"license": {"id": "BSD-2-Clause"}}]},
     {"type": "library", "name": "libvips", "version": "${VIPS_VERSION}",
      "cpe": "cpe:2.3:a:libvips:libvips:${VIPS_VERSION}:*:*:*:*:*:*:*",
      "purl": "pkg:github/libvips/libvips@v${VIPS_VERSION}",
@@ -187,7 +260,8 @@ FROM ${ALPINE}
 RUN apk upgrade --no-cache \
  && apk add --no-cache \
         aom-libs brotli-libs expat glib lcms2 libexif libhwy libjpeg-turbo libpng libstdc++ libvpx libwebp \
-        libavif-apps~1.4.1 libwebp-tools~1.6.0 oxipng~9.1.5 pngquant~3.0.3 nodejs~24.24.0 icu-data-en \
+        libavif-apps~1.4.2 libwebp-tools~1.6.0 oxipng~9.1.5 pngquant~3.0.3 nodejs~26.15.1 icu-data-en \
+ && rm /usr/bin/avifenc \
  && addgroup -S -g 10001 lean-media \
  && adduser -S -D -H -u 10001 -G lean-media -h /var/lib/lean-media lean-media \
  && install -d -o lean-media -g lean-media -m 0755 /var/lib/lean-media \
@@ -195,14 +269,18 @@ RUN apk upgrade --no-cache \
  && ln -s ../lib/svgo/node_modules/svgo/bin/svgo.js /usr/local/bin/svgo
 COPY --from=vips /out/lib/ /usr/local/lib/
 COPY --from=vips /out/bin/ /usr/local/bin/
+COPY --from=jpegli /out/bin/ /usr/local/bin/
+COPY --from=jpegli /out/share/ /usr/local/share/
 COPY --from=jxl /out/lib/ /usr/local/lib/
 COPY --from=jxl /out/bin/ /usr/local/bin/
+COPY --from=avif /out/bin/ /usr/local/bin/
 COPY --from=ffmpeg /out/bin/ /usr/local/bin/
 COPY --from=primitive /out/primitive /usr/local/bin/
 COPY --from=svgo /svgo/node_modules/ /usr/local/lib/svgo/node_modules/
 COPY --from=go /out/lean-media /usr/local/bin/
 COPY --from=go /out/licenses/ /usr/share/licenses/
 COPY --from=primitive /out/licenses/ /usr/share/licenses/
+COPY --from=jpegli /out/licenses/ /usr/share/licenses/
 COPY --from=jxl /out/licenses/ /usr/share/licenses/
 COPY --from=vips /out/licenses/ /usr/share/licenses/
 COPY --from=ffmpeg /out/licenses/ /usr/share/licenses/

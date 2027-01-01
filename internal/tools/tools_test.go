@@ -3,6 +3,7 @@ package tools_test
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 
@@ -68,5 +69,23 @@ func TestEveryToolOfTheListHasAName(t *testing.T) {
 	}
 	if len(tools.All) != 16 {
 		t.Fatalf("got %d tools", len(tools.All))
+	}
+}
+
+func TestCheckReadsTheVersionFromAFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cjpegli.version")
+	if err := os.WriteFile(path, []byte("0.12.0-c7d342c2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := runtest.NewScript().On("cjpegli", runtest.Print("")).On("other", runtest.Print(""))
+	got := tools.Check(context.Background(), s, []tools.Tool{
+		{Name: "cjpegli", VersionFile: path},
+		{Name: "other", VersionFile: path + ".missing"},
+	})
+	if got[0].Version != "0.12.0-c7d342c2" || !got[0].OK {
+		t.Fatalf("with the file: %+v", got[0])
+	}
+	if got[1].Version != "" || !got[1].OK {
+		t.Fatalf("without the file: %+v", got[1])
 	}
 }

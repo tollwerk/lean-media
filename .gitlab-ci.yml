@@ -15,7 +15,7 @@
 variables:
   IMAGE_TAG: $CI_COMMIT_SHA
   # Syft reads the CycloneDX file of the parts built from source, which names
-  # libjxl, libvips and FFmpeg, only with its SBOM cataloger
+  # jpegli, libjxl, libavif, libvips and FFmpeg, only with its SBOM cataloger
   SYFT_SELECT_CATALOGERS: "+sbom-cataloger"
 
 workflow:
@@ -82,7 +82,7 @@ build:image:
 # The test program is static, so it runs in the image without a Go toolchain
 integration:build:
   stage: build
-  image: golang:1.27-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868
+  image: golang:1.27-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
   variables:
     CGO_ENABLED: "0"
   script:

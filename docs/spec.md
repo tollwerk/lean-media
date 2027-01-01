@@ -156,7 +156,7 @@ The store keeps data only as long as the caller needs it. The caller fetches the
     "target": {"measure": "ssimulacra2", "source": "jpeg-q85-reference"},
     "renditions": [{
       "crop": "default", "width": 1024, "height": 768, "target": 80.4,
-      "fallback": {"file": "default-1024.jpg", "format": "jpeg", "bytes": 98211, "score": 80.9, "tool": "cjpegli 0.11.2", "setting": "q78"},
+      "fallback": {"file": "default-1024.jpg", "format": "jpeg", "bytes": 98211, "score": 80.9, "tool": "cjpegli 0.12.0-c7d342c2", "setting": "q78"},
       "variants": [
         {"file": "default-1024.avif", "format": "avif", "bytes": 61002, "score": 80.5, "tool": "avifenc 1.4.1", "setting": "q58"},
         {"file": "default-1024.jxl", "format": "jxl", "bytes": 70930, "score": 80.6, "tool": "cjxl 0.11.2", "setting": "q72"}
@@ -190,8 +190,9 @@ The store keeps data only as long as the caller needs it. The caller fetches the
 
 | Tool | Use | License | Installed size |
 | --- | --- | --- | --- |
-| cjpegli, cjxl, djxl, ssimulacra2 (libjxl 0.11.2, built from source) | JPEG, JPEG XL, quality measure | BSD-3-Clause | 12 MB as Alpine package; the build from source to be measured |
-| avifenc, avifdec (libavif) | AVIF | BSD-2-Clause | 16 MB |
+| cjpegli (jpegli, a commit, built from source) | JPEG | BSD-3-Clause | 1 MB |
+| cjxl, djxl, ssimulacra2 (libjxl 0.13.0, built from source) | JPEG XL, quality measure | BSD-3-Clause | 8 MB |
+| avifenc (libavif 1.4.2, built from source without libyuv), avifdec (Alpine package) | AVIF | BSD-2-Clause | 16 MB |
 | cwebp, dwebp (libwebp) | WebP | BSD-3-Clause | 1.8 MB |
 | oxipng | lossless PNG | MIT | 1.2 MB |
 | pngquant (libimagequant) | PNG8 | GPL-3.0 | 1.3 MB |
@@ -247,7 +248,7 @@ Provisional, 22 December 2026, to be confirmed by the maintainer:
 - A produced file is addressed by recipe and name, because the same name occurs in the results of several recipes.
 - `metadata` is missing for GIF, AVIF and JPEG XL instead of reporting `false`.
 - Environment variables exist for the common options, `--listen` and `--root`, not for `--recipe`, `--width` and `--out`.
-- A CycloneDX file in the image, `/usr/local/share/sbom/built-from-source.cdx.json`, names libjxl, libvips and FFmpeg with version, CPE and purl; the pipeline adds the SBOM cataloger of Syft with a variable, so the SBOM of the image lists them. The guidelines stay unchanged.
+- A CycloneDX file in the image, `/usr/local/share/sbom/built-from-source.cdx.json`, names jpegli, libjxl, libavif, libvips and FFmpeg with version and purl, all but jpegli also with their CPE; the pipeline adds the SBOM cataloger of Syft with a variable, so the SBOM of the image lists them. The guidelines stay unchanged.
 - lean-media copies images and vector graphics into the working directory while it hashes them and lets the tools read only the copy; video and audio, up to 4 GB, stay in place and are checked by their change time.
 - A job that ended the service three times fails, and a path that names no regular file gets `400`.
 - The tag of the image is the commit on branches and the Git tag on tag pipelines.

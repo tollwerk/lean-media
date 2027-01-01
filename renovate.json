@@ -6,6 +6,20 @@
   ],
   "customManagers": [
     {
+      "description": "jpegli, which has no releases: the last commit of its branch; docker/pins.sh renews the document after the update",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG JPEGLI_COMMIT=(?<currentDigest>[0-9a-f]{40})"
+      ],
+      "datasourceTemplate": "git-refs",
+      "depNameTemplate": "jpegli",
+      "packageNameTemplate": "https://github.com/google/jpegli",
+      "currentValueTemplate": "main"
+    },
+    {
       "description": "libjxl, which the Dockerfile builds from source; docker/pins.sh renews the commit and the documents after the update",
       "customType": "regex",
       "managerFilePatterns": [
@@ -17,6 +31,20 @@
       "datasourceTemplate": "git-tags",
       "depNameTemplate": "libjxl",
       "packageNameTemplate": "https://github.com/libjxl/libjxl",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "description": "libavif, whose avifenc the Dockerfile builds from source; docker/pins.sh renews the commit and the documents after the update",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG LIBAVIF_VERSION=(?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "git-tags",
+      "depNameTemplate": "libavif",
+      "packageNameTemplate": "https://github.com/AOMediaCodec/libavif",
       "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
     },
     {
@@ -57,6 +85,7 @@
       ],
       "matchDepNames": [
         "libjxl",
+        "libavif",
         "libvips",
         "ffmpeg"
       ],

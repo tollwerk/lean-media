@@ -59,9 +59,9 @@ docker run --rm --network none --read-only --tmpfs /tmp \
 
 lean-media is licensed under the [MIT License](LICENSE.md). The image contains third-party programs under their own licenses; the specification lists them. Copyleft parts and the source of the version in the image:
 
-- pngquant 3.0.3, GPL-3.0-or-later: the Alpine 3.24 package, source in the Alpine `aports` repository and at <https://github.com/kornelski/pngquant/tree/3.0.3>
+- pngquant 3.0.3, GPL-3.0-or-later: the Alpine 3.25 package, source in the Alpine `aports` repository and at <https://github.com/kornelski/pngquant/tree/3.0.3>
 - libvips 8.19.0 and FFmpeg 9.1 (a minimal build), LGPL-2.1-or-later: built from the release archives named with their SHA-256 in the [Dockerfile](Dockerfile), which also holds the build configuration
-- busybox, glib, libexif and further parts of the Alpine base, GPL-2.0 or LGPL: the Alpine 3.24 packages, source in the Alpine `aports` repository
+- busybox, glib, libexif and further parts of the Alpine base, GPL-2.0 or LGPL: the Alpine 3.25 packages, source in the Alpine `aports` repository
 
 The image holds the license text of every part, the Alpine packages, npm packages, Go modules and Rust crates included, and the list of sources in `/usr/share/licenses`, together with a written offer: on request, the maintainer provides the complete corresponding source of every part under the GPL or the LGPL for at least three years after the last distribution of an image version. `/usr/local/share/sbom` names the parts built from source for the SBOM of the image.
 

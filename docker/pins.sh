@@ -1,8 +1,8 @@
 #!/bin/sh
-# Renews what follows from the versions of libjxl, libvips and FFmpeg in the
-# Dockerfile: the commit or SHA-256 beside each version, and the version in
-# docker/SOURCES.md, README.md and docs/spec.md. Renovate runs it after each
-# update; by hand: sh docker/pins.sh
+# Renews what follows from the versions of jpegli, libjxl, libavif, libvips and
+# FFmpeg in the Dockerfile: the commit or SHA-256 beside each version, and the
+# version in docker/SOURCES.md, README.md and docs/spec.md. Renovate runs it
+# after each update; by hand: sh docker/pins.sh
 #
 # docker/SOURCES.md names the version the pins belong to, so a part whose
 # version did not change is not downloaded. It is written last: after a
@@ -49,6 +49,12 @@ checksum() {
     sha256sum "$tmp" | cut -d ' ' -f 1
 }
 
+# jpegli has no versions, the commit is all there is
+new=$(sed -n 's/^ARG JPEGLI_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' Dockerfile)
+[ -n "$new" ] || fail "no commit of jpegli in the Dockerfile"
+short=$(echo "$new" | cut -c 1-8)
+replace docker/SOURCES.md "/^| jpegli /{s/jpegli [0-9a-f]\{8\}:/jpegli $short:/;s/[0-9a-f]\{40\}/$new/;}" "jpegli/tree/$new"
+
 new=$(wanted LIBJXL)
 old=$(documented libjxl)
 if [ "$new" != "$old" ]; then
@@ -58,6 +64,16 @@ if [ "$new" != "$old" ]; then
     replace Dockerfile "s/^ARG LIBJXL_COMMIT=.*/ARG LIBJXL_COMMIT=$commit/" "LIBJXL_COMMIT=$commit"
     document docs/spec.md libjxl "$old" "$new"
     document docker/SOURCES.md libjxl "$old" "$new"
+fi
+
+new=$(wanted LIBAVIF)
+old=$(documented libavif)
+if [ "$new" != "$old" ]; then
+    commit=$(git ls-remote https://github.com/AOMediaCodec/libavif "refs/tags/v$new" "refs/tags/v$new^{}" | tail -n 1 | cut -f 1)
+    [ -n "$commit" ] || fail "no tag v$new of libavif"
+    replace Dockerfile "s/^ARG LIBAVIF_COMMIT=.*/ARG LIBAVIF_COMMIT=$commit/" "LIBAVIF_COMMIT=$commit"
+    document docs/spec.md libavif "$old" "$new"
+    document docker/SOURCES.md libavif "$old" "$new"
 fi
 
 new=$(wanted VIPS)

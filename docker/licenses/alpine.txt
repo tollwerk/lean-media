@@ -1,34 +1,34 @@
-# License texts of the Alpine 3.24 packages in the lean-media image, for
+# License texts of the Alpine 3.25 packages in the lean-media image, for
 # fetch.sh: "<directory> <sha256> <url>". The directory is the Alpine origin
 # package; the files come from the upstream source at the version Alpine ships
-# (aports 3.24-stable, aace2a19aedfb7f6ef637624c843bc2e1b0fb3f5).
-# The full texts of GPL-2.0, GPL-3.0, LGPL-2.0, LGPL-2.1, Apache-2.0, MPL-2.0
-# and MIT are in common.txt; packages without a file of their own rely on them.
+# (aports 3.25-stable, ee525bf2651af0cd5b7307cad1b6629f5cb60ee5).
+# The full texts of GPL-2.0, GPL-3.0, LGPL-2.0, LGPL-2.1, Apache-2.0, MPL-2.0,
+# CC0-1.0 and MIT are in common.txt; packages without a file of their own rely on them.
 #
 # No upstream license file; covered by common.txt:
-# alpine-baselayout 3.7.2 (alpine-baselayout, alpine-baselayout-data): GPL-2.0-only
+# alpine-baselayout 3.8.0 (alpine-baselayout, alpine-baselayout-data): GPL-2.0-only
 # alpine-keys 2.6: MIT, the package exists in aports only
-# alpine-base 3.24.4 (alpine-release): MIT, the package exists in aports only
+# alpine-base 3.25.1 (alpine-release): MIT, the package exists in aports only
 # ca-certificates 20261020 (ca-certificates, ca-certificates-bundle): MPL-2.0 AND MIT;
 #   the repository has no license file, the certificates come from Mozilla NSS
 
-# ada 4.0.0 (ada-libs): (Apache-2.0 OR MIT) AND MPL-2.0; MPL-2.0 in common.txt
-ada 508d4676d4083e874df706f302d9d42e5e7f9aed3f5a7ea614dc6d2b2252a22f https://raw.githubusercontent.com/ada-url/ada/v4.0.0/LICENSE-APACHE
-ada af0d7d2cef91fc243cf4ad98570b03d1f26f5e0227cad0f5f4a7376e2feb3160 https://raw.githubusercontent.com/ada-url/ada/v4.0.0/LICENSE-MIT
-# aom 3.14.1 (aom-libs): BSD-2-Clause AND custom, the custom part is PATENTS
-aom 4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2 https://aomedia.googlesource.com/aom/+/refs/tags/v3.14.1/LICENSE?format=TEXT
-aom 661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61 https://aomedia.googlesource.com/aom/+/refs/tags/v3.14.1/PATENTS?format=TEXT
-# apk-tools 3.0.14 (apk-tools, libapk): GPL-2.0-only
-apk-tools b3c87315aae4c9f276c37168f2655dd8bd990544d7a0bbfb929664155c7ab257 https://gitlab.alpinelinux.org/alpine/apk-tools/-/raw/v3.0.14/LICENSE
+# ada 4.1.1 (ada-libs): (Apache-2.0 OR MIT) AND CC0-1.0; CC0-1.0 in common.txt
+ada 508d4676d4083e874df706f302d9d42e5e7f9aed3f5a7ea614dc6d2b2252a22f https://raw.githubusercontent.com/ada-url/ada/v4.1.1/LICENSE-APACHE
+ada af0d7d2cef91fc243cf4ad98570b03d1f26f5e0227cad0f5f4a7376e2feb3160 https://raw.githubusercontent.com/ada-url/ada/v4.1.1/LICENSE-MIT
+# aom 3.15.3 (aom-libs): BSD-2-Clause AND custom, the custom part is PATENTS
+aom 4764a286d8b2faeaf42f4418e7d7a28d58fc8fd4d00a3d0a7f44b0a4099de7f2 https://aomedia.googlesource.com/aom/+/refs/tags/v3.15.3/LICENSE?format=TEXT
+aom 661fb8e504744e95587b556b94a58343448300606a41bea8c7a9b97125696e61 https://aomedia.googlesource.com/aom/+/refs/tags/v3.15.3/PATENTS?format=TEXT
+# apk-tools 3.0.15 (apk-tools, libapk): GPL-2.0-only
+apk-tools b3c87315aae4c9f276c37168f2655dd8bd990544d7a0bbfb929664155c7ab257 https://gitlab.alpinelinux.org/alpine/apk-tools/-/raw/v3.0.15/LICENSE
 # brotli 1.2.1 (brotli-libs): MIT
 brotli 3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94 https://raw.githubusercontent.com/google/brotli/v1.2.1/LICENSE
-# busybox 1.37.0 (busybox, busybox-binsh, ssl_client): GPL-2.0-only;
+# busybox 1.38.0 (busybox, busybox-binsh, ssl_client): GPL-2.0-only;
 # the mirror of the maintainer, git.busybox.net serves no tags (checked against busybox-1.37.0.tar.bz2)
-busybox bbfc9843646d483c334664f651c208b9839626891d8f17604db2146962f43548 https://raw.githubusercontent.com/vda-linux/busybox_mirror/1_37_0/LICENSE
+busybox bbfc9843646d483c334664f651c208b9839626891d8f17604db2146962f43548 https://raw.githubusercontent.com/vda-linux/busybox_mirror/1_38_0/LICENSE
 # c-ares 1.34.9: MIT
 c-ares 460f5e768fda3752ca2169a95df062578a10fb126bfd65f3b9b1a1bed2f84807 https://raw.githubusercontent.com/c-ares/c-ares/v1.34.9/LICENSE.md
-# dav1d 1.5.3 (libdav1d): BSD-2-Clause
-dav1d dd92c3c2247c5651606fc23a5e2d6a1ebc5ace9a3e49cbde0e12f05ad1cb1ee5 https://code.videolan.org/videolan/dav1d/-/raw/1.5.3/COPYING
+# dav1d 1.5.5 (libdav1d): BSD-2-Clause
+dav1d dd92c3c2247c5651606fc23a5e2d6a1ebc5ace9a3e49cbde0e12f05ad1cb1ee5 https://code.videolan.org/videolan/dav1d/-/raw/1.5.5/COPYING
 # expat 2.11.0 (expat, libexpat): MIT
 expat 31b15de82aa19a845156169a17a5488bf597e561b2c318d159ed583139b25e87 https://raw.githubusercontent.com/libexpat/libexpat/R_2_11_0/expat/COPYING
 # gcc 15.2.0 (libgcc, libstdc++): GPL-3.0-or-later WITH GCC-exception-3.1
@@ -37,21 +37,23 @@ gcc 9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74 https://raw
 # gettext 1.0 (libintl): LGPL-2.1-or-later; Savannah cgit refuses automated
 # requests, the file is identical to the one in gettext-1.0.tar.xz
 gettext 20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95 https://raw.githubusercontent.com/autotools-mirror/gettext/v1.0/gettext-runtime/intl/COPYING.LIB
-# giflib 5.2.2: MIT
-giflib 0c9b7990ecdca88b676db232c226548ac408b279f550d424d996f0d83591dd8e https://sourceforge.net/p/giflib/code/ci/5.2.2/tree/COPYING?format=raw
-# glib 2.88.4: LGPL-2.1-or-later (COPYING is a link to this file)
-glib fa6f36630bb1e0c571d34b2bbdf188d08495c9dbf58f28cac112f303fc1f58fb https://gitlab.gnome.org/GNOME/glib/-/raw/2.88.4/LICENSES/LGPL-2.1-or-later.txt
-# highway 1.3.0 (libhwy): Apache-2.0, upstream also offers BSD-3-Clause
-highway 43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1 https://raw.githubusercontent.com/google/highway/1.3.0/LICENSE
-highway d25e82e26acd42ca3ccc9993622631163425b869b9e16284226d534cff6470f2 https://raw.githubusercontent.com/google/highway/1.3.0/LICENSE-BSD3
-# icu 78.1 (icu-libs, icu-data-en): ICU, Unicode License V3 with third-party notices
-icu e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af https://raw.githubusercontent.com/unicode-org/icu/release-78.1/LICENSE
-# lcms2 2.19: MIT
-lcms2 6dbd60437f8ef91d8de1f08ad75882547fd4931bfcc3566a0735f28db1484d31 https://raw.githubusercontent.com/mm2/Little-CMS/lcms2.19/LICENSE
-# libavif 1.4.1 (libavif, libavif-apps): BSD-2-Clause with third-party notices
-libavif 165abf92cc04b39e80d29cadea7a6a7e8fddf59407d4ad2616507a7ebe8216f9 https://raw.githubusercontent.com/AOMediaCodec/libavif/v1.4.1/LICENSE
-# libeconf 0.8.3: MIT
-libeconf 3a7fd605324017e976e0742ed641c308adce809486db6f219b038e73da5e1e52 https://raw.githubusercontent.com/openSUSE/libeconf/v0.8.3/LICENSE
+# giflib 6.1.3: MIT
+giflib ed5d90cb4a041bddad679470a071302ab05ae5d0ec2cf8f9c97ad7b2708751e6 https://sourceforge.net/p/giflib/code/ci/6.1.3/tree/COPYING?format=raw
+# glib 2.90.2: LGPL-2.1-or-later (COPYING is a link to this file)
+glib fa6f36630bb1e0c571d34b2bbdf188d08495c9dbf58f28cac112f303fc1f58fb https://gitlab.gnome.org/GNOME/glib/-/raw/2.90.2/LICENSES/LGPL-2.1-or-later.txt
+# hdrhistogram-c 0.12.1: BSD-2-Clause, upstream also offers CC0-1.0
+hdrhistogram-c 93a583ec58cd981232ec6fab797ff6f17f350c97b83ae0700b2d9350c91028af https://raw.githubusercontent.com/HdrHistogram/HdrHistogram_c/0.12.1/LICENSE.txt
+hdrhistogram-c a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499 https://raw.githubusercontent.com/HdrHistogram/HdrHistogram_c/0.12.1/COPYING.txt
+# highway 1.4.0 (libhwy): Apache-2.0, the file holds the BSD-3-Clause upstream also offers
+highway e340270d4f64384569a91d546acb5b094d69ce47f0c015db77abb74dc6f815af https://raw.githubusercontent.com/google/highway/1.4.0/LICENSE
+# icu 78.3 (icu-libs, icu-data-en): ICU, Unicode License V3 with third-party notices
+icu e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af https://raw.githubusercontent.com/unicode-org/icu/release-78.3/LICENSE
+# lcms2 2.19.1: MIT
+lcms2 6dbd60437f8ef91d8de1f08ad75882547fd4931bfcc3566a0735f28db1484d31 https://raw.githubusercontent.com/mm2/Little-CMS/lcms2.19.1/LICENSE
+# libavif 1.4.2 (libavif, libavif-apps): BSD-2-Clause with third-party notices
+libavif 165abf92cc04b39e80d29cadea7a6a7e8fddf59407d4ad2616507a7ebe8216f9 https://raw.githubusercontent.com/AOMediaCodec/libavif/v1.4.2/LICENSE
+# libeconf 0.8.8: MIT
+libeconf 3a7fd605324017e976e0742ed641c308adce809486db6f219b038e73da5e1e52 https://raw.githubusercontent.com/openSUSE/libeconf/v0.8.8/LICENSE
 # libexif 0.6.26: LGPL-2.0-or-later
 libexif 36b6d3fa47916943fd5fec313c584784946047ec1337a78b440e5992cb595f89 https://raw.githubusercontent.com/libexif/libexif/v0.6.26/COPYING
 # libffi 3.8.3: MIT
@@ -61,44 +63,46 @@ libjpeg-turbo 2189dc45a8fe96204069f8124caa53a148dfdc193f50f584c6ca7849a6072872 h
 libjpeg-turbo 75815e3bf6484201a3c3d17a1bbf10f2e8e3237f84df10a2357ea896db2a81d6 https://raw.githubusercontent.com/libjpeg-turbo/libjpeg-turbo/3.1.3/README.ijg
 # libpng 1.6.59: Libpng
 libpng bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526 https://raw.githubusercontent.com/pnggroup/libpng/v1.6.59/LICENSE
-# libvpx 1.15.2: BSD-3-Clause
-libvpx 8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615 https://raw.githubusercontent.com/webmproject/libvpx/v1.15.2/LICENSE
-libvpx cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c https://raw.githubusercontent.com/webmproject/libvpx/v1.15.2/PATENTS
+# libvpx 1.17.0: BSD-3-Clause
+libvpx 8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615 https://raw.githubusercontent.com/webmproject/libvpx/v1.17.0/LICENSE
+libvpx cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c https://raw.githubusercontent.com/webmproject/libvpx/v1.17.0/PATENTS
 # libwebp 1.6.0 (libwebp, libwebp-tools, libwebpdemux, libwebpmux, libsharpyuv): BSD-3-Clause
 libwebp 5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf https://raw.githubusercontent.com/webmproject/libwebp/v1.6.0/COPYING
 libwebp cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c https://raw.githubusercontent.com/webmproject/libwebp/v1.6.0/PATENTS
-# libyuv 0.0.1928, commit 94644361: BSD-3-Clause
-libyuv 2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f https://chromium.googlesource.com/libyuv/libyuv/+/94644361b4fc21befdadbf425a5d256b17f20565/LICENSE?format=TEXT
-libyuv 4da84211f947c6f9f7dd8fbce513e1522e01833407ae732b8c9a2bbb75fed495 https://chromium.googlesource.com/libyuv/libyuv/+/94644361b4fc21befdadbf425a5d256b17f20565/PATENTS?format=TEXT
+# libyuv 0.0.1985, commit 0ec9f68d: BSD-3-Clause
+libyuv 2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f https://chromium.googlesource.com/libyuv/libyuv/+/0ec9f68d82634f6f3414aaaf780e03f9edf002b3/LICENSE?format=TEXT
+libyuv 4da84211f947c6f9f7dd8fbce513e1522e01833407ae732b8c9a2bbb75fed495 https://chromium.googlesource.com/libyuv/libyuv/+/0ec9f68d82634f6f3414aaaf780e03f9edf002b3/PATENTS?format=TEXT
+# llhttp 9.4.4: MIT
+llhttp 628168d68bb5a8a17e0bbefb3bd74e326e1edc20583d76f52f457c82c921867d https://raw.githubusercontent.com/nodejs/llhttp/release/v9.4.4/LICENSE
 # musl 1.2.6 (musl, musl-utils): MIT AND BSD-2-Clause AND GPL-2.0-or-later;
 # git.musl-libc.org was unreachable, the mirror matches musl-1.2.6.tar.gz
 musl b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b https://raw.githubusercontent.com/kraj/musl/v1.2.6/COPYRIGHT
-# nghttp2 1.70.0 (nghttp2-libs): MIT
-nghttp2 6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a https://raw.githubusercontent.com/nghttp2/nghttp2/v1.70.0/COPYING
-# nodejs 24.24.0: MIT with the notices of its bundled dependencies
-nodejs 0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b https://raw.githubusercontent.com/nodejs/node/v24.24.0/LICENSE
+# nghttp2 1.71.0 (nghttp2-libs): MIT
+nghttp2 6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a https://raw.githubusercontent.com/nghttp2/nghttp2/v1.71.0/COPYING
+# nodejs 26.15.1: MIT with the notices of its bundled dependencies
+nodejs 1566d3e45ef9276ddbf693d9eb7e4fa60d25261c13f9feebb800158294d88cc8 https://raw.githubusercontent.com/nodejs/node/v26.15.1/LICENSE
 # openssl 3.5.10 (libcrypto3, libssl3): Apache-2.0
 openssl 7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.10/LICENSE.txt
 # oxipng 9.1.5: MIT; its crates come from crates.sh
 oxipng 1bc9688d785fa50345f803824ddde000bdabedda9d1803dc41a1fedd81f784fc https://raw.githubusercontent.com/shssoichiro/oxipng/v9.1.5/LICENSE
-# pax-utils 1.3.9 (scanelf): GPL-2.0-only; the Gentoo mirror on GitHub
-pax-utils e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4 https://raw.githubusercontent.com/gentoo/pax-utils/v1.3.9/COPYING
+# pax-utils 1.3.11 (scanelf): GPL-2.0-only; the Gentoo mirror on GitHub
+pax-utils e6d6a009505e345fe949e1310334fcb0747f28dae2856759de102ab66b722cb4 https://raw.githubusercontent.com/gentoo/pax-utils/v1.3.11/COPYING
 # pcre2 10.49: BSD-3-Clause
 pcre2 197d8a73ffee0d6b09adba2f9c677b5f5aede24edf89258a68e48248d010d811 https://raw.githubusercontent.com/PCRE2Project/pcre2/pcre2-10.49/LICENCE.md
 # pngquant 3.0.3 with libimagequant 4.2.2: GPL-3.0-or-later; its crates come from crates.sh
 pngquant e4f467f7abf860b4e620f5f60fdd88bc3a63a0fdb98a481fb002b5e511c9b826 https://raw.githubusercontent.com/kornelski/pngquant/3.0.3/COPYRIGHT
 pngquant/libimagequant 6c131d200c9d383334c764474935faee2707164674be04e3ef7650731cbe7c9b https://raw.githubusercontent.com/ImageOptim/libimagequant/4.2.2/COPYRIGHT
-# simdjson 4.2.4: Apache-2.0 OR MIT
-simdjson 5fa8894e890bd77958f93b165433e0fb0dffa5bc982bfb147e4748e95bad24e5 https://raw.githubusercontent.com/simdjson/simdjson/v4.2.4/LICENSE
-simdjson 9ed0a34979f22fc33fc13d942233f22d44906c236d876bd05fadf18cb5abf7da https://raw.githubusercontent.com/simdjson/simdjson/v4.2.4/LICENSE-MIT
-# simdutf 9.0.0: Apache-2.0 OR MIT
-simdutf 3d34610fc6b5e1b0bfe4e2f36171c2d62c28ef05cb8d704f5a0073be41a43b3d https://raw.githubusercontent.com/simdutf/simdutf/v9.0.0/LICENSE-APACHE
-simdutf fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f https://raw.githubusercontent.com/simdutf/simdutf/v9.0.0/LICENSE-MIT
+# simdjson 5.2.0: Apache-2.0 OR MIT
+simdjson 5fa8894e890bd77958f93b165433e0fb0dffa5bc982bfb147e4748e95bad24e5 https://raw.githubusercontent.com/simdjson/simdjson/v5.2.0/LICENSE
+simdjson 9ed0a34979f22fc33fc13d942233f22d44906c236d876bd05fadf18cb5abf7da https://raw.githubusercontent.com/simdjson/simdjson/v5.2.0/LICENSE-MIT
+# simdutf 9.4.0: Apache-2.0 OR MIT
+simdutf 3d34610fc6b5e1b0bfe4e2f36171c2d62c28ef05cb8d704f5a0073be41a43b3d https://raw.githubusercontent.com/simdutf/simdutf/v9.4.0/LICENSE-APACHE
+simdutf fc8dbc04e03ad4efc08a647ffe7f995b811a95bc04c0e85a56d5277c6593fa5f https://raw.githubusercontent.com/simdutf/simdutf/v9.4.0/LICENSE-MIT
 # sqlite 3.54.1 (sqlite-libs): blessing
 sqlite ee6af51062b30d532991face5164136ae6f84e265ecf8abe89dc69dac45ca1e7 https://raw.githubusercontent.com/sqlite/sqlite/version-3.54.1/LICENSE.md
-# util-linux 2.42.3 (libblkid, libmount): LGPL-2.1-or-later
-util-linux 4c2db318192bda62f3f8fcf71488bb5e602ae4385eba281d711b46cc13a40bb3 https://raw.githubusercontent.com/util-linux/util-linux/v2.42.3/README.licensing
-util-linux dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551 https://raw.githubusercontent.com/util-linux/util-linux/v2.42.3/Documentation/licenses/COPYING.LGPL-2.1-or-later
+# util-linux 2.42.4 (libblkid, libmount): LGPL-2.1-or-later
+util-linux 4c2db318192bda62f3f8fcf71488bb5e602ae4385eba281d711b46cc13a40bb3 https://raw.githubusercontent.com/util-linux/util-linux/v2.42.4/README.licensing
+util-linux dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551 https://raw.githubusercontent.com/util-linux/util-linux/v2.42.4/Documentation/licenses/COPYING.LGPL-2.1-or-later
 # zlib 1.4: Zlib
 zlib e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2 https://raw.githubusercontent.com/madler/zlib/v1.4/LICENSE
 # zstd 1.6.0 (zstd-libs): BSD-3-Clause OR GPL-2.0-or-later

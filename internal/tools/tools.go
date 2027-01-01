@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,8 @@ type Tool struct {
 	Name    string
 	// VersionOf takes the version from another tool of the same build.
 	VersionOf string
+	// VersionFile names a file with the version, for a program that does not tell it.
+	VersionFile string
 	// Args of the self-test; {dir} stands for a folder holding sample.png.
 	Args []string
 	// BuildInfo reads the version from the Go build information of the program.
@@ -48,7 +51,7 @@ var semver = regexp.MustCompile(`v?(\d+\.\d+(?:\.\d+)?)`)
 var All = []Tool{
 	{Name: "vips", Args: []string{"--version"}, Pattern: semver},
 	{Name: "vipsheader", Args: []string{"--version"}, Pattern: semver},
-	{Name: "cjpegli", Args: []string{"{dir}/sample.png", "{dir}/sample.jpg"}, VersionOf: "cjxl"},
+	{Name: "cjpegli", Args: []string{"{dir}/sample.png", "{dir}/sample.jpg"}, VersionFile: "/usr/local/share/lean-media/cjpegli.version"},
 	{Name: "cjxl", Args: []string{"--version"}, Pattern: semver},
 	{Name: "djxl", Args: []string{"--version"}, Pattern: semver},
 	{Name: "ssimulacra2", Args: []string{"{dir}/sample.png", "{dir}/sample.png"}, VersionOf: "cjxl"},
@@ -141,9 +144,21 @@ func check(ctx context.Context, runner run.Runner, t *Tool, dir string) Status {
 		}
 	case t.BuildInfo:
 		s.Version = buildVersion(t.Name)
+	case t.VersionFile != "":
+		s.Version = fileVersion(t.VersionFile)
 	}
 
 	return s
+}
+
+// fileVersion reads the version the image notes for a program; without the file there is none.
+func fileVersion(path string) string {
+	content, err := fs.ReadFile(os.DirFS(filepath.Dir(path)), filepath.Base(path))
+	if err != nil {
+		return ""
+	}
+
+	return strings.TrimSpace(string(content))
 }
 
 // buildVersion reads the module version of a Go program from its build information.
