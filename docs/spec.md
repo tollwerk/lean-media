@@ -49,7 +49,7 @@ A photo with transparency counts as a graphic. A single transparent pixel counts
 - **Measure:** SSIMULACRA 2 between the rendition decoded from the candidate and the rendition before encoding.
 - **Default target for photos:** the score of the same rendition encoded as JPEG with libjpeg-turbo at quality 85, the output of TYPO3 and most CMS. lean-media computes this reference for every rendition.
 - **Default target for graphics:** a fixed score of 90 (provisional). Lossless candidates always reach it.
-- **Search:** for each lossy candidate a bisection over the quality setting of the encoder finds the lowest setting that reaches the target.
+- **Search:** for each lossy candidate a bisection over the quality setting of the encoder finds the lowest setting that reaches the target. For AVIF the bisection runs at speed 6; a search step by step from its result then finds the lowest setting at speed 3, which saves about 10 % at the same score. If speed 3 fails or saves nothing, the file of speed 6 stays.
 - A recipe may set its own target score for photos. Graphics keep theirs, as their text and lines show every loss.
 - **Small renditions:** SSIMULACRA 2 needs at least 8 × 8 pixels. A rendition with an edge under 8 pixels gets only its fallback, without measurement: a photo as JPEG with jpegli at quality 85, a graphic losslessly with oxipng. Every candidate format of the recipe is rejected as `too small to measure`.
 

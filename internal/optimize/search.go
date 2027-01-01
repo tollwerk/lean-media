@@ -31,7 +31,9 @@ var errNotReached = errors.New("target not reached")
 
 // encoder writes one format at a given setting.
 type encoder struct {
-	args     func(in, out string, q int) []string
+	args func(in, out string, q int) []string
+	// thorough, if set, takes the place of args for the last steps of the search: slower, but smaller files.
+	thorough func(in, out string, q int) []string
 	format   string
 	ext      string
 	tool     string
@@ -58,9 +60,8 @@ var (
 	jxlLossless = encoder{format: recipe.JXL, ext: "jxl", tool: "cjxl", lossless: true, args: func(in, out string, _ int) []string {
 		return []string{in, out, "-d", "0", "-e", "7", "-g", "3", "-P", "15", "--patches=1"}
 	}}
-	avifLossy = encoder{format: recipe.AVIF, ext: "avif", tool: "avifenc", args: func(in, out string, q int) []string {
-		return []string{"-q", strconv.Itoa(q), "--qalpha", strconv.Itoa(q), "-s", "6", "--ignore-exif", "--ignore-xmp", "--ignore-icc", in, out}
-	}}
+	// Speed 3 takes about ten times as long as speed 6 and saves about 10 % at the same score.
+	avifLossy = encoder{format: recipe.AVIF, ext: "avif", tool: "avifenc", args: avifArgs("6"), thorough: avifArgs("3")}
 	webpLossy = encoder{format: recipe.WebP, ext: "webp", tool: "cwebp", args: func(in, out string, q int) []string {
 		return []string{"-q", strconv.Itoa(q), "-m", "6", "-sharp_yuv", "-metadata", "none", "-quiet", in, "-o", out}
 	}}
@@ -68,6 +69,13 @@ var (
 		return []string{"-lossless", "-z", "9", "-metadata", "none", "-quiet", in, "-o", out}
 	}}
 )
+
+// avifArgs returns the arguments of avifenc at the given speed.
+func avifArgs(speed string) func(in, out string, q int) []string {
+	return func(in, out string, q int) []string {
+		return []string{"-q", strconv.Itoa(q), "--qalpha", strconv.Itoa(q), "-s", speed, "--ignore-exif", "--ignore-xmp", "--ignore-icc", in, out}
+	}
+}
 
 // decode writes a file of the given format as PNG for scoring and returns its path.
 func (j *job) decode(ctx context.Context, path, format string) (string, error) {
@@ -144,8 +152,65 @@ func (j *job) encode(ctx context.Context, e encoder, source, base string, q int)
 
 // search finds the lowest setting of a lossy encoder that reaches the target.
 // It returns errNotReached with the best candidate when even the highest
-// setting misses the target.
+// setting misses the target. An encoder with thorough arguments refines the
+// result with them; if that fails, the result of the fast ones stays.
 func (j *job) search(ctx context.Context, e encoder, source, base string, target float64) (candidate, error) {
+	fast, err := j.bisect(ctx, e, source, base, target)
+	if e.thorough == nil || (err != nil && !errors.Is(err, errNotReached)) {
+		return fast, err
+	}
+	refined, ok := j.refine(ctx, e, source, base, target, fast.q)
+	if ctx.Err() != nil {
+		return candidate{}, ctx.Err()
+	}
+	if !ok || (err == nil && refined.bytes >= fast.bytes) {
+		return fast, err
+	}
+	_ = os.Remove(fast.path)
+
+	return refined, nil
+}
+
+// refine looks for the lowest setting that reaches the target with the thorough
+// arguments, step by step from the setting the fast ones needed: the scores of
+// both lie so close together that this takes only a few steps.
+func (j *job) refine(ctx context.Context, e encoder, source, base string, target float64, start int) (candidate, bool) {
+	e.args = e.thorough
+	var best candidate
+	for q, step := start, 0; q >= lowestSetting && q <= highestSetting; q += step {
+		c, err := j.encode(ctx, e, source, base+".thorough", q)
+		if err != nil {
+			break
+		}
+		if c.score, err = j.score(ctx, source, c.path, e.format); err != nil {
+			_ = os.Remove(c.path)
+
+			break
+		}
+		if c.score < target {
+			_ = os.Remove(c.path)
+			if step < 0 {
+				break
+			}
+			step = 1
+
+			continue
+		}
+		if best.path != "" {
+			_ = os.Remove(best.path)
+		}
+		best = c
+		if step > 0 {
+			break
+		}
+		step = -1
+	}
+
+	return best, best.path != ""
+}
+
+// bisect finds the lowest setting that reaches the target by halving the range.
+func (j *job) bisect(ctx context.Context, e encoder, source, base string, target float64) (candidate, error) {
 	if e.lossless {
 		c, err := j.encode(ctx, e, source, base, 0)
 		c.score = losslessScore
