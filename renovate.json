@@ -1,0 +1,66 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "local>tollwerk/guidelines//renovate/default",
+    "local>tollwerk/guidelines//renovate/components"
+  ],
+  "customManagers": [
+    {
+      "description": "libjxl, which the Dockerfile builds from source; docker/pins.sh renews the commit and the documents after the update",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG LIBJXL_VERSION=(?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "git-tags",
+      "depNameTemplate": "libjxl",
+      "packageNameTemplate": "https://github.com/libjxl/libjxl",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "description": "libvips, which the Dockerfile builds from source; docker/pins.sh renews the SHA-256 and the documents after the update",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG VIPS_VERSION=(?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "git-tags",
+      "depNameTemplate": "libvips",
+      "packageNameTemplate": "https://github.com/libvips/libvips",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "description": "FFmpeg, which the Dockerfile builds from source; docker/pins.sh renews the SHA-256 and the documents after the update. Its versions have two or three numbers, such as 9.1 and 9.1.1",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG FFMPEG_VERSION=(?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "git-tags",
+      "depNameTemplate": "ffmpeg",
+      "packageNameTemplate": "https://github.com/FFmpeg/FFmpeg",
+      "extractVersionTemplate": "^n(?<version>\\d+\\.\\d+(\\.\\d+)?)$",
+      "versioningTemplate": "loose"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A new minor version may need changes to the build and then stays open; the patches of the version in use, which close vulnerabilities, come on their own beside it",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "libjxl",
+        "libvips",
+        "ffmpeg"
+      ],
+      "separateMinorPatch": true
+    }
+  ]
+}

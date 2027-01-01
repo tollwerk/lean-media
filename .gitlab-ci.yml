@@ -20,6 +20,11 @@ variables:
 
 workflow:
   rules:
+    # A merge request counts the pipeline of its branch, which builds and tests
+    # the image; one of its own would hold only the gate, and the updates of
+    # Renovate would merge themselves without a build
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
     - if: $CI_COMMIT_TAG
       variables:
         IMAGE_TAG: $CI_COMMIT_TAG
@@ -33,6 +38,12 @@ stages:
 
 include:
   - component: $CI_SERVER_FQDN/tollwerk/guidelines/base@2cef6672995686f489aca2ef173f0e47bb88f510
+  - component: $CI_SERVER_FQDN/tollwerk/guidelines/renovate@2cef6672995686f489aca2ef173f0e47bb88f510
+    inputs:
+      # No lock file pins the guidelines; renovate/components moves the pins
+      pin: false
+      # Checksums and documents that follow the versions in the Dockerfile
+      post-upgrade: sh docker/pins.sh
   - component: $CI_SERVER_FQDN/tollwerk/guidelines/go@2cef6672995686f489aca2ef173f0e47bb88f510
   - component: $CI_SERVER_FQDN/tollwerk/guidelines/sbom@2cef6672995686f489aca2ef173f0e47bb88f510
     inputs:

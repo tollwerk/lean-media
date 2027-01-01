@@ -18,6 +18,7 @@ All notable changes to this project are documented in this file. The format foll
 - Animations in PNG, WebP, AVIF and JPEG XL stay unchanged, like animated GIF.
 - A CycloneDX file in the image names libjxl, libvips and FFmpeg for the SBOM; the image holds the license text of every part.
 - `video` in the recipe turns an animated GIF into a silent video in AV1 and VP9 (#1).
+- Renovate keeps the base images, libjxl, libvips, FFmpeg, SVGO, primitive and the images of the pipeline up to date; an update merges itself once the image is built and tested.
 
 ### Changed
 
