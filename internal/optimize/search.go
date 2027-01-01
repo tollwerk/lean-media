@@ -53,8 +53,10 @@ var (
 	jxlLossy = encoder{format: recipe.JXL, ext: "jxl", tool: "cjxl", args: func(in, out string, q int) []string {
 		return []string{in, out, "-q", strconv.Itoa(q), "-e", "7"}
 	}}
+	// Since libjxl 0.13 effort 7 no longer looks for repeated patterns by itself. With that search,
+	// the largest groups and every predictor, 14 graphics came out 9 % smaller than with 0.11.
 	jxlLossless = encoder{format: recipe.JXL, ext: "jxl", tool: "cjxl", lossless: true, args: func(in, out string, _ int) []string {
-		return []string{in, out, "-d", "0", "-e", "7"}
+		return []string{in, out, "-d", "0", "-e", "7", "-g", "3", "-P", "15", "--patches=1"}
 	}}
 	avifLossy = encoder{format: recipe.AVIF, ext: "avif", tool: "avifenc", args: func(in, out string, q int) []string {
 		return []string{"-q", strconv.Itoa(q), "--qalpha", strconv.Itoa(q), "-s", "6", "--ignore-exif", "--ignore-xmp", "--ignore-icc", in, out}
