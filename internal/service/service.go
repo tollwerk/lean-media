@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -40,6 +41,9 @@ const (
 	// maxStarts is the number of starts after which a job that ended the
 	// service each time fails.
 	maxStarts = 3
+	// largeImage is the number of pixels from which the service returns the
+	// memory of the analysis before the tools start.
+	largeImage = 4_000_000
 	// tempPrefix starts the names of the working directories.
 	tempPrefix = "lean-media-"
 )
@@ -180,6 +184,10 @@ func (s *Service) Process(ctx context.Context, path string, r *recipe.Recipe) (a
 	defer func() { _ = m.Close() }()
 	if verifyErr := s.verify(path, &m); verifyErr != nil {
 		return analyze.Medium{}, report.Result{}, verifyErr
+	}
+	if int64(m.Analysis.Width)*int64(m.Analysis.Height) >= largeImage {
+		// the decoded image is garbage now, but would take its memory beside the tools
+		debug.FreeOSMemory()
 	}
 	stored := &store.Medium{SHA256: m.SHA256, File: m.File, Analysis: m.Analysis}
 	if putErr := s.Store.PutMedium(stored); putErr != nil {
