@@ -228,9 +228,7 @@ func TestAProjectUploadsAFileAndFetchesItsResult(t *testing.T) {
 		t.Fatalf("medium = %s", body)
 	}
 	web := p.Service.Store.Project("web")
-	if web.HasOriginal(j.SHA256) {
-		t.Fatal("the original outlived its job")
-	}
+	awaitNoOriginal(t, web, j.SHA256)
 	// the stored result needs no original, another recipe does
 	if body := expect(t, server, "web", "POST", "/jobs", jobFor(data), http.StatusAccepted); !strings.Contains(body, `"state": "done"`) {
 		t.Fatalf("second job = %s", body)
@@ -443,9 +441,7 @@ func TestErrorsNameNoPathOfTheService(t *testing.T) {
 	if j := await(t, server, broken.ID, store.Failed); !strings.Contains(j.Error, "unsupported") || strings.Contains(j.Error, p.Service.Store.Dir) {
 		t.Fatalf("error = %s", j.Error)
 	}
-	if p.Service.Store.Project("web").HasOriginal(broken.SHA256) {
-		t.Fatal("the original outlived its failed job")
-	}
+	awaitNoOriginal(t, p.Service.Store.Project("web"), broken.SHA256)
 	await(t, server, failing.ID, store.Done)
 	body := expect(t, server, "web", "GET", "/media/"+failing.SHA256, "", http.StatusOK)
 	if !strings.Contains(body, "cannot read") || strings.Contains(body, temp) {
@@ -526,6 +522,7 @@ func TestAStoredResultHasOneJobHoweverOftenItIsAskedFor(t *testing.T) {
 	j := submit(t, server, "web", svg("a"))
 	startProjects(t, p)
 	await(t, server, j.ID, store.Done)
+	awaitNoOriginal(t, p.Service.Store.Project("web"), j.SHA256)
 	expect(t, server, "web", "PUT", original(svg("a")), svg("a"), http.StatusCreated)
 	first := expect(t, server, "web", "POST", "/jobs", jobFor(svg("a")), http.StatusAccepted)
 	web := p.Service.Store.Project("web")
@@ -686,4 +683,16 @@ func TestAnExpiredOriginalGoesBetweenTwoJobs(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("the waiting job outlived its original")
+}
+
+// awaitNoOriginal waits for an original to go: its job shows the end a moment earlier.
+func awaitNoOriginal(t *testing.T, project store.Store, sha string) {
+	t.Helper()
+	for range 500 {
+		if !project.HasOriginal(sha) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the original outlived its job")
 }
