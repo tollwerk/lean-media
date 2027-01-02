@@ -334,7 +334,7 @@ Approved by the maintainer on 2 January 2027, for version 1.1.0:
 - Uploads, one token per project, separate areas, turns between projects and the retention of originals, as specified under [Projects](#projects).
 - Roots and tokens exclude each other, because every project could otherwise read all files below the roots.
 
-Provisional, 2 January 2027, to be confirmed by the maintainer, after a security review of version 1.1.0:
+Approved by the maintainer on 2 January 2027, after a security review of version 1.1.0:
 
 - The fixed limits of a project: 16 uploads, 4096 originals, 10,000 jobs, 64 KB per second, 20 crops, 50 widths, 200 renditions and an hour per job. They are estimates, far above the need of a website. With `--root` they do not apply, so the interface of version 1.0 stays.
 - Results count for `--max-original-bytes` on their own, and a project at the limit waits instead of failing.
