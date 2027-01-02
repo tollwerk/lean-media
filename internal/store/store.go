@@ -31,6 +31,8 @@ const (
 	resultFile = "result.json"
 	dirMode    = 0o750
 	fileMode   = 0o600
+	// temporary starts the name of a file that is being written.
+	temporary = ".tmp-"
 )
 
 // ErrNotFound reports a medium, result, file or job the store does not hold.
@@ -164,17 +166,15 @@ func (s Store) DeleteResult(sha, recipe string) error {
 	if removeErr := os.RemoveAll(dir); removeErr != nil {
 		return fmt.Errorf("store: %w", removeErr)
 	}
-	jobs, err := s.jobs()
+	err = s.eachJob(func(j *Job) error {
+		if j.SHA256 == sha && j.Recipe == recipe && j.Finished() {
+			return s.RemoveJob(j.ID)
+		}
+
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	for i := range jobs {
-		j := &jobs[i]
-		if j.SHA256 == sha && j.Recipe == recipe && j.Finished() {
-			if removeErr := s.RemoveJob(j.ID); removeErr != nil {
-				return removeErr
-			}
-		}
 	}
 
 	return s.removeBareMedium(sha)
@@ -212,19 +212,18 @@ func (s Store) Expire(before time.Time) error {
 // expire removes the entries untouched since before; unfinished jobs only on
 // request.
 func (s Store) expire(before time.Time, unfinished bool) error {
-	jobs, err := s.jobs()
+	err := s.eachJob(func(j *Job) error {
+		updated, parseErr := time.Parse(time.RFC3339, j.Updated)
+		if (unfinished || j.Finished()) && (parseErr != nil || updated.Before(before)) {
+			return s.RemoveJob(j.ID)
+		}
+
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	for i := range jobs {
-		j := &jobs[i]
-		updated, parseErr := time.Parse(time.RFC3339, j.Updated)
-		if (unfinished || j.Finished()) && (parseErr != nil || updated.Before(before)) {
-			if removeErr := s.RemoveJob(j.ID); removeErr != nil {
-				return removeErr
-			}
-		}
-	}
+	expireTemporary(s.jobsDir(), before)
 	media, err := os.ReadDir(filepath.Join(s.Dir, "media"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -245,6 +244,7 @@ func (s Store) expire(before time.Time, unfinished bool) error {
 
 func (s Store) expireMedium(sha string, before time.Time) error {
 	dir := filepath.Join(s.Dir, "media", sha)
+	expireTemporary(dir, before)
 	results, err := os.ReadDir(filepath.Join(dir, "results"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("store: %w", err)
@@ -411,40 +411,62 @@ func (s Store) Job(id string) (Job, error) {
 
 // Unfinished returns the queued and running jobs, oldest first.
 func (s Store) Unfinished() ([]Job, error) {
-	all, err := s.jobs()
+	var jobs []Job
+	err := s.eachJob(func(j *Job) error {
+		if !j.Finished() {
+			jobs = append(jobs, *j)
+		}
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	var jobs []Job
-	for i := range all {
-		if all[i].State == Queued || all[i].State == Running {
-			jobs = append(jobs, all[i])
-		}
 	}
 	sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].Created < jobs[b].Created })
 
 	return jobs, nil
 }
 
-// jobs reads every stored job; unreadable files are skipped.
-func (s Store) jobs() ([]Job, error) {
-	entries, err := os.ReadDir(filepath.Join(s.Dir, "jobs"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+func (s Store) jobsDir() string {
+	return filepath.Join(s.Dir, "jobs")
+}
+
+// eachJob calls a function for every stored job, one at a time: all of them at
+// once may not fit into memory. Unreadable files are skipped.
+func (s Store) eachJob(f func(j *Job) error) error {
+	entries, err := readDir(s.jobsDir())
 	if err != nil {
-		return nil, fmt.Errorf("store: %w", err)
+		return err
 	}
-	var jobs []Job
 	for _, e := range entries {
 		var j Job
-		if !strings.HasSuffix(e.Name(), ".json") || readJSON(filepath.Join(s.Dir, "jobs", e.Name()), &j) != nil {
+		if !strings.HasSuffix(e.Name(), ".json") || readJSON(filepath.Join(s.jobsDir(), e.Name()), &j) != nil {
 			continue
 		}
-		jobs = append(jobs, j)
+		if err := f(&j); err != nil {
+			return err
+		}
 	}
 
-	return jobs, nil
+	return nil
+}
+
+// JobCount returns the number of stored jobs.
+func (s Store) JobCount() (int, error) {
+	entries, err := readDir(s.jobsDir())
+
+	return len(entries), err
+}
+
+// expireTemporary removes the files a write left when its process ended. One
+// that stays is tried again with the next expiry.
+func expireTemporary(dir string, before time.Time) {
+	left, _ := filepath.Glob(filepath.Join(dir, temporary+"*"))
+	for _, path := range left {
+		if info, err := os.Stat(path); err == nil && info.ModTime().Before(before) {
+			_ = os.Remove(path)
+		}
+	}
 }
 
 // RemoveJob removes a stored job; a missing one is fine.
@@ -483,7 +505,7 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-")
+	tmp, err := os.CreateTemp(filepath.Dir(path), temporary)
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}

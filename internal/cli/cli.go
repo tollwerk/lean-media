@@ -62,6 +62,7 @@ Common options, each also as environment variable LEAN_MEDIA_<NAME>:
   --timeout <duration>   per tool call, default 5m, 0: no limit
   --max-pixels <n>       default 100000000, 0: no limit
   --max-bytes <n>        default 4294967296, 0: no limit
+  --max-image-bytes <n>  images and SVG, default and 0: 268435456
   --max-duration <dur>   default 4h, 0: no limit
 `
 
@@ -83,6 +84,7 @@ type options struct {
 	timeout     time.Duration
 	maxPixels   int64
 	maxBytes    int64
+	maxImage    int64
 	maxDuration time.Duration
 }
 
@@ -160,6 +162,7 @@ func (a *App) parse(name string, args []string, setup func(*flag.FlagSet)) (opti
 	fs.DurationVar(&o.timeout, "timeout", a.envDuration("TIMEOUT", 5*time.Minute, &envErrs), "")
 	fs.Int64Var(&o.maxPixels, "max-pixels", a.envInt("MAX_PIXELS", 100_000_000, &envErrs), "")
 	fs.Int64Var(&o.maxBytes, "max-bytes", a.envInt("MAX_BYTES", 4<<30, &envErrs), "")
+	fs.Int64Var(&o.maxImage, "max-image-bytes", a.envInt("MAX_IMAGE_BYTES", analyze.DefaultMaxImageBytes, &envErrs), "")
 	fs.DurationVar(&o.maxDuration, "max-duration", a.envDuration("MAX_DURATION", 4*time.Hour, &envErrs), "")
 	if err := errors.Join(envErrs...); err != nil {
 		return o, nil, usageError{err.Error()}
@@ -179,7 +182,7 @@ func (a *App) parse(name string, args []string, setup func(*flag.FlagSet)) (opti
 		positional = append(positional, args[0])
 		args = args[1:]
 	}
-	if o.workers < 0 || o.timeout < 0 || o.maxPixels < 0 || o.maxBytes < 0 || o.maxDuration < 0 {
+	if o.workers < 0 || o.timeout < 0 || o.maxPixels < 0 || o.maxBytes < 0 || o.maxImage < 0 || o.maxDuration < 0 {
 		return o, nil, usageError{"workers, timeout and limits cannot be negative; 0 means the default or no limit"}
 	}
 	if o.workers == 0 {
@@ -238,7 +241,7 @@ func (a *App) runner(o options) run.Runner {
 }
 
 func (a *App) analyzer(o options) *analyze.Analyzer {
-	return &analyze.Analyzer{Runner: a.runner(o), MaxPixels: o.maxPixels, MaxBytes: o.maxBytes, MaxDuration: o.maxDuration.Seconds()}
+	return &analyze.Analyzer{Runner: a.runner(o), MaxPixels: o.maxPixels, MaxBytes: o.maxBytes, MaxImageBytes: o.maxImage, MaxDuration: o.maxDuration.Seconds()}
 }
 
 // check runs the self-test and fails if any tool fails.
@@ -478,6 +481,10 @@ func (a *App) serve(ctx context.Context, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv := &http.Server{Addr: listen, Handler: jobs.Handler(statuses), ReadHeaderTimeout: 10 * time.Second}
+	if len(tokens) > 0 {
+		// several callers share the memory; with roots, the limits stay those of version 1.0
+		srv.MaxHeaderBytes, srv.IdleTimeout = 16<<10, time.Minute
+	}
 	errs := make(chan error, 2)
 	go func() { errs <- jobs.Run(ctx, o.workers) }()
 	go func() { errs <- a.Serve(ctx, srv) }()

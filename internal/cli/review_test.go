@@ -18,7 +18,7 @@ import (
 func TestNegativeLimitsAreUsageErrors(t *testing.T) {
 	h := newHarness(t)
 	path := animation(t)
-	for _, option := range []string{"--max-pixels", "--max-bytes", "--workers"} {
+	for _, option := range []string{"--max-pixels", "--max-bytes", "--max-image-bytes", "--workers"} {
 		if code := h.run("info", path, option, "-1"); code != cli.ExitUsage {
 			t.Errorf("%s -1: exit %d", option, code)
 		}
@@ -92,6 +92,7 @@ func TestServeTakesEitherRootsOrTokens(t *testing.T) {
 		"both, one by env": {args: []string{"--root", root}, env: map[string]string{"LEAN_MEDIA_TOKEN": "web:" + hash}, want: "not both"},
 		"bad project":      {args: []string{"--token", "../x:" + hash}, want: "lowercase letters"},
 		"no hash":          {args: []string{"--token", "web:secret"}, want: "no SHA-256"},
+		"token alone":      {args: []string{"--token", "secret"}, want: "no SHA-256"},
 		"shared token":     {args: []string{"--token", "web:" + hash, "--token", "shop:" + hash}, want: "same token"},
 		"negative limit":   {args: []string{"--token", "web:" + hash, "--max-original-bytes", "-1"}, want: "cannot be negative"},
 		"bad limit":        {args: []string{"--token", "web:" + hash}, env: map[string]string{"LEAN_MEDIA_MAX_ORIGINAL_BYTES": "x"}, want: "MAX_ORIGINAL_BYTES"},

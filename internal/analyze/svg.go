@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/tollwerk/lean-media/internal/report"
 )
@@ -44,15 +45,27 @@ func vector(data []byte) (report.Analysis, error) {
 				result.ViewBox = strings.Join(strings.Fields(attr.Value), " ")
 			}
 		}
-		lower := strings.ToLower(string(data))
-		animated := false
-		for _, m := range animationMarkers {
-			animated = animated || strings.Contains(lower, m)
-		}
+		animated := hasAnimation(data)
 		result.Animated = &animated
 
 		return result, nil
 	}
+}
+
+// hasAnimation looks for the markers in parts, as a lowercase copy of a large
+// document would take its size in memory once more.
+func hasAnimation(data []byte) bool {
+	const part, overlap = 64 << 10, 16 // no marker is longer than the overlap
+	for start := 0; start < len(data); start += part {
+		lower := bytes.ToLower(data[start:min(start+part+overlap, len(data))])
+		for _, m := range animationMarkers {
+			if bytes.Contains(lower, []byte(m)) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // maxLength bounds a length; larger values, infinity and NaN count as unknown.
@@ -74,17 +87,32 @@ func length(value string) int {
 func charsetReader(charset string, input io.Reader) (io.Reader, error) {
 	switch strings.ToLower(charset) {
 	case "iso-8859-1", "iso8859-1", "latin1", "l1":
-		data, err := io.ReadAll(input)
-		if err != nil {
-			return nil, err
-		}
-		runes := make([]rune, len(data))
-		for i, b := range data {
-			runes[i] = rune(b)
-		}
-
-		return strings.NewReader(string(runes)), nil
+		return &latin1{in: input}, nil
 	}
 
 	return input, nil
+}
+
+// latin1 turns ISO-8859-1 into UTF-8 while it is read.
+type latin1 struct {
+	in   io.Reader
+	rest []byte
+}
+
+func (l *latin1) Read(p []byte) (int, error) {
+	if len(l.rest) == 0 {
+		raw := make([]byte, 4096)
+		n, err := l.in.Read(raw)
+		if n == 0 {
+			return 0, err
+		}
+		l.rest = make([]byte, 0, 2*n)
+		for _, b := range raw[:n] {
+			l.rest = utf8.AppendRune(l.rest, rune(b))
+		}
+	}
+	n := copy(p, l.rest)
+	l.rest = l.rest[n:]
+
+	return n, nil
 }

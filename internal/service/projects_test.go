@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -509,11 +510,180 @@ func TestTokensAreNeverLogged(t *testing.T) {
 	p.Service.Log = newLog(&log)
 	server := serveProjects(t, p)
 	expect(t, server, "wrong-secret", "GET", "/tools", "", http.StatusUnauthorized)
-	if got := log.String(); !strings.Contains(got, "without a valid token") || strings.Contains(got, "wrong-secret") {
+	expect(t, server, "wrong-secret", "GET", "/tools", "", http.StatusUnauthorized)
+	if got := log.String(); !strings.Contains(got, "without a valid token") || strings.Count(got, "without a valid token") != 1 || strings.Contains(got, "wrong-secret") {
 		t.Fatalf("log = %s", got)
 	}
 }
 
 func newLog(w io.Writer) *slog.Logger {
 	return slog.New(slog.NewTextHandler(w, nil))
+}
+
+func TestAStoredResultHasOneJobHoweverOftenItIsAskedFor(t *testing.T) {
+	p, _ := newProjects(t, "web")
+	server := serveProjects(t, p)
+	j := submit(t, server, "web", svg("a"))
+	startProjects(t, p)
+	await(t, server, j.ID, store.Done)
+	expect(t, server, "web", "PUT", original(svg("a")), svg("a"), http.StatusCreated)
+	first := expect(t, server, "web", "POST", "/jobs", jobFor(svg("a")), http.StatusAccepted)
+	web := p.Service.Store.Project("web")
+	if web.HasOriginal(j.SHA256) {
+		t.Error("an original nobody needs stays")
+	}
+	for range 5 {
+		again := expect(t, server, "web", "POST", "/jobs", jobFor(svg("a")), http.StatusAccepted)
+		var a, b store.Job
+		if json.Unmarshal([]byte(first), &a) != nil || json.Unmarshal([]byte(again), &b) != nil || a.ID != b.ID {
+			t.Fatalf("%s and %s", first, again)
+		}
+	}
+	if count, err := web.JobCount(); err != nil || count != 2 {
+		t.Fatalf("%d jobs, %v", count, err)
+	}
+}
+
+func TestARecipeOfAProjectHasLimits(t *testing.T) {
+	p, _ := newProjects(t, "web")
+	server := serveProjects(t, p)
+	expect(t, server, "web", "PUT", original(svg("a")), svg("a"), http.StatusCreated)
+	crops := func(n int) string {
+		list := make([]string, n)
+		for i := range list {
+			list[i] = fmt.Sprintf(`{"name":"c%d","x":0,"y":0,"width":1,"height":1}`, i)
+		}
+
+		return strings.Join(list, ",")
+	}
+	widths := func(n int) string {
+		list := make([]string, n)
+		for i := range list {
+			list[i] = fmt.Sprint(i + 1)
+		}
+
+		return strings.Join(list, ",")
+	}
+	for recipe, want := range map[string]int{
+		`{"crops":[` + crops(21) + `]}`:                               http.StatusBadRequest,
+		`{"widths":[` + widths(51) + `]}`:                             http.StatusBadRequest,
+		`{"crops":[` + crops(20) + `],"widths":[` + widths(11) + `]}`: http.StatusBadRequest,
+		`{"widths":[` + strings.Repeat("1,", maxRequest/2) + `1]}`:    http.StatusBadRequest,
+		`{"crops":[` + crops(20) + `],"widths":[` + widths(10) + `]}`: http.StatusAccepted,
+		`{"widths":[` + strings.Repeat("1,", 1000) + `1]}`:            http.StatusAccepted,
+	} {
+		body := expect(t, server, "web", "POST", "/jobs", `{"sha256":"`+hashOf(svg("a"))+`","recipe":`+recipe+`}`, want)
+		if strings.Count(body, "1,") > 300 {
+			t.Errorf("repetitions are stored: %d bytes", len(body))
+		}
+	}
+}
+
+// maxRequest is more than a project may send as JSON.
+const maxRequest = 64<<10 + 1
+
+func TestJobsWaitWhileTheResultsHaveNoRoom(t *testing.T) {
+	p, done := newProjects(t, "web", "shop")
+	p.HoldRetry = 10 * time.Millisecond
+	// one result takes several blocks, so the first one fills the room
+	p.MaxOriginalBytes = 8192
+	server := serveProjects(t, p)
+	first := submit(t, server, "web", svg("w1"))
+	second := submit(t, server, "web", svg("w2"))
+	submit(t, server, "shop", svg("s1"))
+	startProjects(t, p)
+	await(t, server, first.ID, store.Done)
+	for range 500 {
+		if strings.Contains(done.String(), "s1") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got := done.String(); got != "w1 s1" {
+		t.Fatalf("order = %s", got)
+	}
+	expect(t, server, "web", "DELETE", "/media/"+first.SHA256+"/results/"+first.Recipe, "", http.StatusNoContent)
+	await(t, server, second.ID, store.Done)
+}
+
+func TestABodyThatNeverComesDoesNotHoldAnAnswer(t *testing.T) {
+	p, _ := newProjects(t, "web")
+	server := serveProjects(t, p)
+	conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err = fmt.Fprint(conn, "POST /jobs HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}
+
+func TestAnUploadWithoutALengthIsRefused(t *testing.T) {
+	p, _ := newProjects(t, "web")
+	handler := p.Handler(nil)
+	req := httptest.NewRequestWithContext(context.Background(), "PUT", original(""), http.NoBody)
+	req.Header.Set("Authorization", "Bearer web")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusLengthRequired {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestAnExpiredOriginalGoesBetweenTwoJobs(t *testing.T) {
+	p, _ := newProjects(t, "web")
+	var mu sync.Mutex
+	var ahead time.Duration
+	now := p.Service.Now
+	p.Service.Now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return now().Add(ahead)
+	}
+	p.Service.Optimizer.Runner = runtest.NewScript().On("svgo", func(args []string) (run.Result, error) {
+		mu.Lock()
+		ahead += service.Retention + time.Hour
+		mu.Unlock()
+		// the check of every minute and of a start leaves a medium at work alone
+		if err := p.Prepare(); err != nil {
+			return run.Result{}, err
+		}
+		if !p.Service.Store.Project("web").HasOriginal(hashOf(svg("a"))) {
+			return run.Result{}, errors.New("the original went during the work")
+		}
+
+		return run.Result{}, os.WriteFile(args[len(args)-1], []byte("<svg/>"), 0o600)
+	})
+	server := serveProjects(t, p)
+	first := submit(t, server, "web", svg("a"))
+	var second store.Job
+	body := expect(t, server, "web", "POST", "/jobs", `{"sha256":"`+first.SHA256+`","recipe":{"preview":false}}`, http.StatusAccepted)
+	if err := json.Unmarshal([]byte(body), &second); err != nil {
+		t.Fatal(err)
+	}
+	startProjects(t, p)
+	await(t, server, first.ID, store.Done)
+	for range 500 {
+		if status, _ := as(t, server, "web", "GET", "/jobs/"+second.ID, ""); status == http.StatusNotFound {
+			if p.Service.Store.Project("web").HasOriginal(first.SHA256) {
+				t.Fatal("the original stays")
+			}
+
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the waiting job outlived its original")
 }

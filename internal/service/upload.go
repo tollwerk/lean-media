@@ -23,12 +23,29 @@ import (
 // defaultUploadIdle is the longest time an upload may bring no data.
 const defaultUploadIdle = 60 * time.Second
 
+// Limits of a project beyond those the operator sets. They keep one project
+// from taking the memory, the disk or the time of all others.
+const (
+	maxUploads      = 16
+	maxOriginals    = 4096
+	maxProjectJobs  = 10000
+	maxRequestBody  = 64 << 10
+	maxCrops        = 20
+	maxWidths       = 50
+	maxRenditions   = 200
+	maxJobTime      = time.Hour
+	minUploadRate   = 64 << 10 // bytes per second on average
+	requestTimeout  = 30 * time.Second
+	downloadTimeout = 60 * time.Second
+)
+
 // Errors of an upload.
 var (
 	errBadHash    = errors.New("the address must name the SHA-256 of the file in lowercase hex")
 	errOtherHash  = errors.New("the content has another SHA-256 than the address")
 	errIncomplete = errors.New("the file arrived incomplete")
 	errNoRoom     = errors.New("too many bytes of originals wait in this project")
+	errTooMany    = errors.New("too many uploads or originals in this project")
 )
 
 type mediumJobRequest struct {
@@ -39,7 +56,7 @@ type mediumJobRequest struct {
 // postMediumJob queues a job of a project for an uploaded medium.
 func (s *Service) postMediumJob(w http.ResponseWriter, r *http.Request) {
 	var req mediumJobRequest
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBody))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&req); err != nil || !store.ValidHash(req.SHA256) {
 		writeError(w, http.StatusBadRequest, "body must be {\"sha256\": \"…\", \"recipe\": {…}}")
@@ -50,7 +67,18 @@ func (s *Service) postMediumJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	j, err := s.accept("", req.SHA256, &spec, req.Recipe)
+	if len(spec.Crops) > maxCrops || len(spec.Widths) > maxWidths || len(spec.Crops)*max(len(spec.Widths), 1) > maxRenditions {
+		message := fmt.Sprintf("at most %d crops, %d widths and %d renditions", maxCrops, maxWidths, maxRenditions)
+		writeError(w, http.StatusBadRequest, message)
+		return
+	}
+	// stored in its normalized form, which has no repetitions
+	normalized, err := json.Marshal(spec)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	j, err := s.accept("", req.SHA256, &spec, normalized)
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusAccepted, j)
@@ -68,12 +96,15 @@ func (s *Service) postMediumJob(w http.ResponseWriter, r *http.Request) {
 
 // putOriginal takes the file of a project.
 func (s *Service) putOriginal(w http.ResponseWriter, r *http.Request) {
-	if r.ContentLength < 0 {
+	if r.ContentLength < 0 || r.Header.Get("Content-Length") == "" {
 		writeError(w, http.StatusLengthRequired, "the upload needs a Content-Length")
 		return
 	}
 	control := http.NewResponseController(w)
-	created, err := s.upload(r.PathValue("sha256"), r.ContentLength, &idleReader{r: r.Body, control: control, limit: s.uploadIdle})
+	created, err := s.upload(r.PathValue("sha256"), r.ContentLength, &idleReader{
+		r: r.Body, control: control, limit: s.uploadIdle,
+		end: time.Now().Add(s.uploadIdle + time.Duration(r.ContentLength/minUploadRate)*time.Second),
+	})
 	// the server reads what is left of the body before it answers: not for long
 	// after an error, and not at all after a stall
 	rest := time.Time{}
@@ -93,8 +124,8 @@ func (s *Service) putOriginal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errBadHash.Error())
 	case errors.Is(err, analyze.ErrTooLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
-	case errors.Is(err, errNoRoom):
-		writeError(w, http.StatusTooManyRequests, errNoRoom.Error())
+	case errors.Is(err, errNoRoom), errors.Is(err, errTooMany):
+		writeError(w, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, errOtherHash):
 		writeError(w, http.StatusUnprocessableEntity, errOtherHash.Error())
 	case errors.Is(err, errIncomplete):
@@ -105,17 +136,22 @@ func (s *Service) putOriginal(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// idleReader ends a request whose body brings no data for a while. A limit for
-// the whole transfer would hit large files on slow connections.
+// idleReader ends a request whose body brings no data for a while, or so
+// little that it would take far longer than its size explains.
 type idleReader struct {
 	r       io.Reader
 	control *http.ResponseController
+	end     time.Time
 	limit   time.Duration
 }
 
 func (i *idleReader) Read(p []byte) (int, error) {
 	// a server without deadlines still has those of the connection
-	_ = i.control.SetReadDeadline(time.Now().Add(i.limit))
+	deadline := time.Now().Add(i.limit)
+	if deadline.After(i.end) {
+		deadline = i.end
+	}
+	_ = i.control.SetReadDeadline(deadline)
 	n, err := i.r.Read(p)
 	if err != nil && !errors.Is(err, io.EOF) {
 		err = fmt.Errorf("%w: %w", errIncomplete, err)
@@ -135,6 +171,20 @@ func (s *Service) upload(sha string, size int64, body io.Reader) (created bool, 
 			return false, fmt.Errorf("%w: %d bytes", analyze.ErrTooLarge, size)
 		}
 	}
+	s.mu.Lock()
+	busy := s.uploading >= maxUploads
+	if !busy {
+		s.uploading++
+	}
+	s.mu.Unlock()
+	if busy {
+		return false, errTooMany
+	}
+	defer func() {
+		s.mu.Lock()
+		s.uploading--
+		s.mu.Unlock()
+	}()
 	if s.Store.HasOriginal(sha) {
 		// read all the same, so the answer is true and the connection stays usable
 		return false, receive(io.Discard, body, sha, size)
@@ -194,11 +244,14 @@ func receive(w io.Writer, body io.Reader, sha string, size int64) error {
 func (s *Service) reserve(size int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	originals, err := s.Store.Originals()
+	if err != nil {
+		return err
+	}
+	if len(originals) >= maxOriginals {
+		return errTooMany
+	}
 	if s.maxOriginalBytes > 0 {
-		originals, err := s.Store.Originals()
-		if err != nil {
-			return err
-		}
 		used := s.reserved
 		for _, o := range originals {
 			used += o.Bytes
@@ -242,6 +295,11 @@ func (s *Service) wanted(sha string) bool {
 func (s *Service) expireOriginals(before time.Time) {
 	s.submitting.Lock()
 	defer s.submitting.Unlock()
+	s.expireIdle(before)
+}
+
+// expireIdle does the work of expireOriginals. The caller holds submitting.
+func (s *Service) expireIdle(before time.Time) {
 	originals, err := s.Store.Originals()
 	if err != nil {
 		s.Log.Error("expiry of originals", "error", err)
@@ -276,6 +334,21 @@ func (s *Service) expireOriginals(before time.Time) {
 		s.unmark(jobs[i].ID)
 	}
 	s.Log.Info("originals expired", "count", len(expired))
+}
+
+// full is true while the results of a project take the space they may have. Its
+// jobs wait then, so nothing is lost: the project fetches and deletes results,
+// or they expire.
+func (s *Service) full() bool {
+	if s.maxOriginalBytes <= 0 {
+		return false
+	}
+	used, err := s.Store.ResultBytes()
+	if err != nil {
+		s.Log.Error("size of the results", "error", err)
+	}
+
+	return used >= s.maxOriginalBytes
 }
 
 // expireAbandoned removes the expired data of projects without a token.

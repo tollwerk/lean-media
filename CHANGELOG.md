@@ -7,7 +7,17 @@ All notable changes to this project are documented in this file. The format foll
 ### Added
 
 - `serve --token` shares one service among projects: each has a token, uploads its files with `PUT /media/{sha256}/original` and sees only its own data. Their jobs take turns, and an original goes once its jobs have ended, at the latest after 24 hours. With `--root`, requests and answers stay as in version 1.0.
-- `--max-original-bytes` bounds the originals of each project, 10 GB by default.
+- `--max-original-bytes` bounds the originals and the results of each project, 10 GB each by default.
+- `--max-image-bytes` bounds images and SVG, which lean-media reads into memory. The default stays 256 MB.
+
+### Changed
+
+- The analysis of an SVG needs less memory, as it makes no copies of the document.
+
+### Fixed
+
+- Deleting a result and the expiry read the stored jobs one at a time, so many jobs no longer exhaust the memory.
+- Files that an interrupted write left in the store expire after 24 hours.
 
 ## 1.0.0 - 2027-01-01
 

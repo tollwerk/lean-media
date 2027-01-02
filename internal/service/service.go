@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,8 @@ const (
 	// maxStarts is the number of starts after which a job that ended the
 	// service each time fails.
 	maxStarts = 3
+	// tempPrefix starts the names of the working directories.
+	tempPrefix = "lean-media-"
 )
 
 // Errors of Submit.
@@ -77,8 +80,12 @@ type Service struct {
 	maxOriginalBytes int64
 	reserved         int64
 	uploadIdle       time.Duration
-	once             sync.Once
-	mu               sync.Mutex
+	// uploading counts the uploads in progress.
+	uploading int
+	// maxJobTime bounds the whole work on a job; zero means no limit.
+	maxJobTime time.Duration
+	once       sync.Once
+	mu         sync.Mutex
 	// submitting serializes Submit from the look for an unfinished job to the
 	// new one, and every change of the set of originals with the start and end
 	// of the jobs that need them.
@@ -319,8 +326,21 @@ func (s *Service) accept(path, sum string, r *recipe.Recipe, spec json.RawMessag
 	_, _ = rand.Read(id)
 	now := s.now()
 	j := store.Job{ID: hex.EncodeToString(id), Path: path, SHA256: sum, Recipe: r.Hash(), State: store.Queued, Created: now, Updated: now, Spec: spec}
+	if s.uploads {
+		if count, err := s.Store.JobCount(); err != nil {
+			return store.Job{}, err
+		} else if count >= maxProjectJobs {
+			return store.Job{}, ErrQueueFull
+		}
+	}
 	if s.Store.Touch(sum, j.Recipe, s.Now()) == nil {
 		j.State = store.Done
+		if s.uploads {
+			// one job however often the project asks for the stored result
+			name := sha256.Sum256([]byte(task))
+			j.ID = hex.EncodeToString(name[:16])
+			s.dropOriginal(sum)
+		}
 	} else if s.uploads && !s.Store.HasOriginal(sum) {
 		return store.Job{}, ErrNoOriginal
 	}
@@ -374,7 +394,7 @@ func (s *Service) Prepare() error {
 	if err := s.Store.Writable(); err != nil {
 		return err
 	}
-	for _, dir := range [][2]string{{s.Store.StagingDir(), ""}, {s.Analyzer.TempDir, "lean-media-"}} {
+	for _, dir := range [][2]string{{s.Store.StagingDir(), ""}, {s.Analyzer.TempDir, tempPrefix}} {
 		parent := dir[0]
 		if parent == "" {
 			parent = os.TempDir()
@@ -565,7 +585,15 @@ func (s *Service) work(ctx context.Context, id string) {
 	sha := j.SHA256
 	if err == nil {
 		var m analyze.Medium
-		m, _, err = s.Process(ctx, path, &r)
+		jobCtx, cancel := ctx, context.CancelFunc(func() {})
+		if s.maxJobTime > 0 {
+			jobCtx, cancel = context.WithTimeout(ctx, s.maxJobTime)
+		}
+		m, _, err = s.Process(jobCtx, path, &r)
+		if err != nil && ctx.Err() == nil && jobCtx.Err() != nil {
+			err = fmt.Errorf("the job took longer than %s", s.maxJobTime)
+		}
+		cancel()
 		if err == nil && m.SHA256 != j.SHA256 {
 			s.Log.Warn("file changed after the job was queued", "job", id, "path", path)
 			j.SHA256 = m.SHA256
@@ -592,6 +620,10 @@ func (s *Service) work(ctx context.Context, id string) {
 func (s *Service) begin(id string) (store.Job, bool) {
 	s.submitting.Lock()
 	defer s.submitting.Unlock()
+	if s.uploads {
+		// without a pause between two jobs, no other check finds the original idle
+		s.expireIdle(s.Now().Add(-Retention))
+	}
 	j, err := s.Store.Job(id)
 	if err != nil {
 		if s.uploads && errors.Is(err, store.ErrNotFound) {
@@ -611,9 +643,11 @@ func (s *Service) begin(id string) (store.Job, bool) {
 		j.State, j.Updated = store.Failed, s.now()
 		j.Error = fmt.Sprintf("the service ended %d times while working on this job", j.Starts)
 		s.Log.Error("job failed", "job", id, "path", j.Path, "error", j.Error)
-		s.putJob(&j)
+		stored := s.putJob(&j)
 		s.unmark(id)
-		s.dropOriginal(j.SHA256)
+		if stored {
+			s.dropOriginal(j.SHA256)
+		}
 		return store.Job{}, false
 	}
 	// counted before the work: a crash leaves the count, an orderly stop takes it back
@@ -632,22 +666,29 @@ func (s *Service) begin(id string) (store.Job, bool) {
 func (s *Service) end(j *store.Job, sha string) {
 	s.submitting.Lock()
 	defer s.submitting.Unlock()
-	s.putJob(j)
+	stored := s.putJob(j)
 	s.unmark(j.ID)
 	s.running[sha]--
 	if s.running[sha] <= 0 {
 		delete(s.running, sha)
 	}
-	if j.Finished() {
+	if stored && j.Finished() {
+		// a job that is not stored runs again after a restart and needs the file
 		s.dropOriginal(sha)
+	}
+	if s.uploads {
+		s.expireIdle(s.Now().Add(-Retention))
 	}
 }
 
-// putJob stores a job and logs a failure.
-func (s *Service) putJob(j *store.Job) {
-	if err := s.Store.PutJob(j); err != nil {
+// putJob stores a job; it logs a failure and reports it.
+func (s *Service) putJob(j *store.Job) bool {
+	err := s.Store.PutJob(j)
+	if err != nil {
 		s.Log.Error("job not stored", "job", j.ID, "error", err)
 	}
+
+	return err == nil
 }
 
 // ResolveRoots makes the roots absolute and follows their links.

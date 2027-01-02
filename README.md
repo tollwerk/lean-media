@@ -55,6 +55,8 @@ curl --header "Authorization: Bearer $TOKEN" --upload-file photo.jpg "http://loc
 
 Projects do not see each other, and their jobs take turns. An upload goes once its jobs have ended. The service speaks plain HTTP, so put a proxy with TLS in front of it outside a trusted network; the proxy must allow large bodies and should pass them on without storing them first. The [specification](docs/spec.md#projects) lists limits and errors.
 
+A service with little memory needs lower limits than the defaults, which suit a machine of its own. Large images are the decisive part: `--workers 1`, `--max-pixels` and `--max-image-bytes` bound them. Put the temporary directory on a disk, as it holds uncompressed images.
+
 `lean-media tools` lists every tool with its version and checks that it runs; `GET /health` answers 503 while a tool fails.
 
 ## Development

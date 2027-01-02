@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -26,9 +27,9 @@ var ErrChanged = errors.New("file changed during processing")
 // ErrNotRegular reports a directory, device, pipe or socket in place of a file.
 var ErrNotRegular = errors.New("not a regular file")
 
-// maxImageBytes bounds images and vector graphics, which lean-media reads
-// into memory as a whole; the general limit is meant for video.
-const maxImageBytes = 256 << 20
+// DefaultMaxImageBytes bounds images and vector graphics, which lean-media
+// reads into memory as a whole; the general limit is meant for video.
+const DefaultMaxImageBytes = 256 << 20
 
 // Analyzer finds the properties of media files.
 type Analyzer struct {
@@ -41,6 +42,8 @@ type Analyzer struct {
 	MaxPixels int64
 	// MaxBytes limits the size of files; zero means no limit.
 	MaxBytes int64
+	// MaxImageBytes limits the size of images and vector graphics; zero means DefaultMaxImageBytes.
+	MaxImageBytes int64
 	// MaxDuration limits the length of video and audio in seconds; zero means no limit.
 	MaxDuration float64
 }
@@ -201,16 +204,23 @@ func (a *Analyzer) Analyze(ctx context.Context, path string) (m Medium, err erro
 // copyInput reads an image or vector graphic into memory, hashes it and
 // writes the private copy, under a fixed name no tool reads options from.
 func (a *Analyzer) copyInput(m *Medium, format string) ([]byte, error) {
-	if m.Stat.Size() > maxImageBytes {
+	limit := a.MaxImageBytes
+	if limit <= 0 {
+		limit = DefaultMaxImageBytes
+	}
+	if m.Stat.Size() > limit {
 		return nil, fmt.Errorf("analyze: %w: %d bytes for an image", ErrTooLarge, m.Stat.Size())
 	}
-	data, err := io.ReadAll(io.NewSectionReader(m.file, 0, maxImageBytes+1))
-	if err != nil {
+	// sized before the read, as a growing buffer takes up to twice the memory
+	b := bytes.NewBuffer(make([]byte, 0, m.Stat.Size()+bytes.MinRead))
+	if _, err := b.ReadFrom(io.NewSectionReader(m.file, 0, limit+1)); err != nil {
 		return nil, fmt.Errorf("analyze: %w", err)
 	}
-	if len(data) > maxImageBytes {
-		return nil, fmt.Errorf("analyze: %w: more than %d bytes for an image", ErrTooLarge, maxImageBytes)
+	data := b.Bytes()
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("analyze: %w: more than %d bytes for an image", ErrTooLarge, limit)
 	}
+	var err error
 	sum := sha256.Sum256(data)
 	m.SHA256 = hex.EncodeToString(sum[:])
 	if m.dir, err = work.New(a.TempDir, "lean-media-"); err != nil {

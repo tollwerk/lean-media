@@ -105,7 +105,7 @@ lean-media tools                        print every tool with its version and a 
 lean-media version
 ```
 
-Common options: `--store <dir>` (default `./.lean-media`), `--workers <n>` (default: number of CPUs), `--timeout <duration>` per tool call (default 5m), and the limits `--max-pixels`, `--max-bytes` and `--max-duration`. For `--workers` 0 means the number of CPUs; for `--timeout` and the limits 0 means no limit. Every common option and the options of `serve` have an environment variable `LEAN_MEDIA_<NAME>`, for example `LEAN_MEDIA_MAX_PIXELS`; several roots are separated by `:`. Several tokens in `LEAN_MEDIA_TOKEN` are separated by a comma. An invalid or negative value or an empty root is wrong usage. `serve` needs either roots or tokens; both together, or neither, are wrong usage.
+Common options: `--store <dir>` (default `./.lean-media`), `--workers <n>` (default: number of CPUs), `--timeout <duration>` per tool call (default 5m), and the limits `--max-pixels`, `--max-bytes`, `--max-image-bytes` and `--max-duration`. For `--workers` 0 means the number of CPUs, for `--max-image-bytes` the default of 256 MB; for `--timeout` and the other limits 0 means no limit. Every common option and the options of `serve` have an environment variable `LEAN_MEDIA_<NAME>`, for example `LEAN_MEDIA_MAX_PIXELS`; several roots are separated by `:`. Several tokens in `LEAN_MEDIA_TOKEN` are separated by a comma. An invalid or negative value or an empty root is wrong usage. `serve` needs either roots or tokens; both together, or neither, are wrong usage.
 
 Paths may be relative to the current directory. `faststart` keeps `--max-bytes`. It writes nothing and ends with 0 when the index already lies at the front.
 
@@ -156,21 +156,26 @@ With `--token`, several projects share one service without seeing each other. Ev
 
 - The body of `PUT /media/{sha256}/original` is the unchanged file, and the path names the SHA-256 of its content. `Content-Length` is required.
 - The service writes the file under a temporary name while it computes the hash. A file with another hash is discarded. An original appears complete in one rename, so a job never sees half of one.
-- An upload that ends early or brings no data for 60 seconds is discarded. There is no resumption; the caller sends the file again.
+- An upload that ends early, brings no data for 60 seconds or stays below 64 KB per second on average is discarded. There is no resumption; the caller sends the file again.
 - If the project already has the original, it stays as it is, with its time of arrival.
-- A file above `--max-bytes` is refused. All originals of a project, including uploads in progress, have at most `--max-original-bytes`; beyond that, the service refuses further uploads until jobs have ended.
+- A file above `--max-bytes` is refused. All originals of a project, including uploads in progress, have at most `--max-original-bytes`; beyond that, the service refuses further uploads until jobs have ended. A project has at most 16 uploads in progress and 4096 originals.
 - The service does not ask for the name of the file, because a name can hold personal data. In the info document, `file.name` is `original`; a faststart copy therefore always has the extension `.mp4`.
 
 #### Jobs
 
 - A caller first submits the job and uploads the file only after a `404`. If the result is stored already, the job is `done` at once, also without the original.
-- A job has no `path`. A request for the same medium and recipe as an unfinished job of the project gets that job.
+- A job has no `path`. A request for the same medium and recipe as an unfinished job of the project gets that job. Repeated requests for a stored result get one and the same job.
+- A job shows its recipe as `spec` in the normalized form.
+- A recipe has at most 20 crops, 50 widths and 200 renditions, as crops times widths, and the body of the request at most 64 KB. A job that takes longer than an hour fails.
+- The store holds at most 10,000 jobs of a project, finished ones included.
+- The results of a project have the same limit as its originals, `--max-original-bytes`, counted on their own. Once they reach it, the jobs of the project wait until it has deleted results or they expire; other projects go on.
 
 #### Separate areas
 
 - Every project has its own area in the store for originals, analyses, results, files and jobs. Requests reach only the area of their project.
 - Data of another project gets the same `404` as data that does not exist. The same medium in two projects is uploaded and computed twice, so neither the answer nor its speed reveals the files of another project.
-- The service runs as one process per store.
+- With tokens, the service runs as one process per store.
+- The tools of all projects run as the same user. A flaw in a decoder could therefore reach the data of every project; projects that do not trust each other need services of their own.
 
 #### Turns
 
@@ -184,22 +189,29 @@ With `--token`, several projects share one service without seeing each other. Ev
 - An original goes as soon as its last unfinished job has ended, whether done or failed.
 - It goes at the latest 24 hours after its arrival, also without any job. Its waiting jobs go with it, and a request for them gets `404`; the caller then submits the job and uploads the file again. A running job keeps its original until the job ends. The service checks at its start and every minute.
 - Results and analyses follow [Retention](#retention). A faststart copy and the fallback of an animation keep the metadata of the original, location included, until the result goes.
-- If a project no longer has a token, its jobs no longer run, and all its data goes after the same 24 hours.
+- If a project no longer has a token, its jobs no longer run, and all its data goes after the same 24 hours. The same holds for data of a former use with `--root`.
+- Working directories and uploads of an ended process go within minutes after the next start.
+
+#### Connections
+
+- A request header has at most 16 KB, an idle connection ends after a minute, and the body of a request other than an upload has 30 seconds to arrive. An answer whose receiver takes no data for 60 seconds ends.
+- The service does not limit the number of connections; the proxy in front of it does.
+- Requests without a valid token are logged as a number, at most once a minute.
 
 #### Errors
 
-Every error has the body `{"error": "..."}`. No answer names a path of the service or another project.
+Every error has the body `{"error": "..."}`. No answer names another project or a directory of the host; `store` and `temp` stand for those of the service.
 
 | Status | Cause | Remedy for the caller |
 | --- | --- | --- |
-| `400` | malformed hash, body or recipe; `path` instead of `sha256` | correct the request |
+| `400` | malformed hash, body or recipe; a recipe above the limits; `path` instead of `sha256` | correct the request |
 | `401` | missing, malformed or unknown token, always with the same answer and `WWW-Authenticate: Bearer` | correct the token, then repeat |
 | `404` | unknown job, result or file; for `POST /jobs`: the original is missing | for `POST /jobs`: upload, then repeat |
-| `408` | the upload ended early or brought no data for 60 seconds; nothing is stored | send the file again |
+| `408` | the upload ended early or was too slow; nothing is stored | send the file again |
 | `411` | upload without `Content-Length` | send the length |
 | `413` | file above `--max-bytes`, or above `--max-original-bytes` on its own | none, the file stays refused |
 | `422` | the uploaded content has another hash; nothing is stored | compute the hash again, then repeat |
-| `429` | too many waiting jobs or too many bytes of originals in this project | repeat later |
+| `429` | too many jobs, uploads, originals or bytes of originals in this project | repeat later |
 | `500`, `503` | failure of the service, such as a full disk | repeat later |
 
 The service checks the token before it reads the body. With tokens it never answers `403`; that status comes from a proxy in front of it and says nothing about the medium.
@@ -280,12 +292,12 @@ Moving the index of an MP4 needs no tool: lean-media rewrites the box order and 
 
 ## Limits and safety
 
-- Images above 100 megapixels, files above 4 GB and media longer than 4 hours are refused (configurable). Images and SVG above 256 MB are refused as well, because lean-media reads them into memory. The size of WebP, AVIF and JPEG XL is read from their header before any decoder runs, and every rendition, also an enlarged one, stays within the pixel limit.
+- Images above 100 megapixels, files above 4 GB and media longer than 4 hours are refused (configurable). Images and SVG above `--max-image-bytes`, 256 MB by default, are refused as well, because lean-media reads them into memory. The size of WebP, AVIF and JPEG XL is read from their header before any decoder runs, and every rendition, also an enlarged one, stays within the pixel limit.
 - Crop names consist of letters, digits, `-` and `_`, start with a letter or digit and have at most 64 characters, so they are safe in file names and URLs.
 - A file that changes while lean-media works on it fails the job, so no result is stored under a hash it does not belong to. lean-media opens the input once; it hashes images and vector graphics while it copies them into the working directory, and the tools read only this copy under a fixed name. Video and audio stay in place; lean-media reads their boxes from the opened file and compares size, modification time and change time at the end. A rewrite of the same size within one tick of the file system clock escapes this comparison; for images and vector graphics it does no harm, since the tools read only the hashed copy.
 - Every tool runs without a shell, with fixed arguments, a timeout and the working directory of its job as current and temporary directory.
 - The service opens files through their root, so a link placed after the check cannot lead outside. It does not wait on a named pipe.
-- Two processes may share a store: a result appears complete in one rename.
+- Without tokens, two processes may share a store: a result appears complete in one rename.
 - The service binds to the internal network of its host; the image needs no network to work.
 
 ## Decisions
@@ -321,6 +333,13 @@ Approved by the maintainer on 2 January 2027, for version 1.1.0:
 
 - Uploads, one token per project, separate areas, turns between projects and the retention of originals, as specified under [Projects](#projects).
 - Roots and tokens exclude each other, because every project could otherwise read all files below the roots.
+
+Provisional, 2 January 2027, to be confirmed by the maintainer, after a security review of version 1.1.0:
+
+- The fixed limits of a project: 16 uploads, 4096 originals, 10,000 jobs, 64 KB per second, 20 crops, 50 widths, 200 renditions and an hour per job. They are estimates, far above the need of a website. With `--root` they do not apply, so the interface of version 1.0 stays.
+- Results count for `--max-original-bytes` on their own, and a project at the limit waits instead of failing.
+- The option `--max-image-bytes`; its default keeps the limit of version 1.0.
+- The status `408` for an upload that breaks off, as `400` would read as a final refusal.
 
 Provisional, 28 December 2026:
 

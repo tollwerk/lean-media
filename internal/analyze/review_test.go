@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -317,5 +318,31 @@ func TestOpenDecidesWhatIsRead(t *testing.T) {
 	a.Open = func(string) (*os.File, error) { return nil, os.ErrPermission }
 	if _, err := a.Analyze(context.Background(), write(t, "o.png", encodePNG(t, noise(2, 2)))); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAnimationIsFoundAnywhereInALargeGraphic(t *testing.T) {
+	for _, before := range []int{0, 64<<10 - 60, 64<<10 - 5, 200 << 10} {
+		for marker, want := range map[string]bool{"<ANIMATE/>": true, "<g/>": false} {
+			data := `<?xml version="1.0" encoding="ISO-8859-1"?><!-- \xfc --><svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">` +
+				strings.Repeat(" ", before) + marker + "</svg>"
+			path := filepath.Join(t.TempDir(), "a.svg")
+			if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			a := &analyze.Analyzer{Runner: runtest.NewScript()}
+			m, err := a.Analyze(context.Background(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = m.Close()
+			if m.Analysis.Width != 20 || *m.Analysis.Animated != want {
+				t.Errorf("%d bytes before %s: %+v", before, marker, m.Analysis)
+			}
+			a.MaxImageBytes = 100
+			if _, err := a.Analyze(context.Background(), path); !errors.Is(err, analyze.ErrTooLarge) {
+				t.Errorf("limit: %v", err)
+			}
+		}
 	}
 }

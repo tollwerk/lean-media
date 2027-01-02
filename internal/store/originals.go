@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -145,6 +146,33 @@ func (s Store) ExpireAbandoned(before time.Time) error {
 	}
 
 	return s.expire(before, true)
+}
+
+// block is the space a file takes at least on common file systems.
+const block = 4096
+
+// ResultBytes returns the space that analyses and results take, each file
+// rounded up to whole blocks.
+func (s Store) ResultBytes() (int64, error) {
+	var total int64
+	err := filepath.WalkDir(filepath.Join(s.Dir, "media"), func(_ string, e fs.DirEntry, err error) error {
+		if err == nil {
+			var info fs.FileInfo
+			if info, err = e.Info(); err == nil {
+				total += (info.Size() + block - 1) / block * block
+			}
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // removed meanwhile
+		}
+
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: %w", err)
+	}
+
+	return total, nil
 }
 
 // readDir lists a directory; a missing one is empty.
