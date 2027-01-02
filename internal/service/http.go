@@ -21,7 +21,16 @@ const maxBody = 1 << 20
 func (s *Service) Handler(statuses []tools.Status) http.Handler {
 	s.init()
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /jobs", s.postJob)
+	if s.uploads {
+		mux.HandleFunc("PUT /media/{sha256}/original", s.putOriginal)
+		mux.HandleFunc("POST /jobs", s.postMediumJob)
+		// the errors of a project are JSON, also for an unknown address
+		mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+			writeError(w, http.StatusNotFound, "not found")
+		})
+	} else {
+		mux.HandleFunc("POST /jobs", s.postJob)
+	}
 	mux.HandleFunc("GET /jobs/{id}", s.getJob)
 	mux.HandleFunc("GET /media/{sha256}", s.getMedium)
 	mux.HandleFunc("GET /media/{sha256}/files/{recipe}/{file}", s.getFile)
@@ -29,16 +38,21 @@ func (s *Service) Handler(statuses []tools.Status) http.Handler {
 	mux.HandleFunc("GET /tools", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, statuses)
 	})
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+	mux.Handle("GET /health", health(statuses))
+
+	return mux
+}
+
+// health answers with the outcome of the self-test.
+func health(statuses []tools.Status) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
 		failing := tools.Failing(statuses)
 		if len(failing) > 0 {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "failing": failing})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	})
-
-	return mux
+	}
 }
 
 type jobRequest struct {

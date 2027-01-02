@@ -32,8 +32,10 @@ const (
 	// Retention is the time a finished job, its result and the analysis of
 	// its medium stay in the store unless the caller deletes them first.
 	Retention = 24 * time.Hour
-	// expiryInterval is the time between two checks for expired entries.
-	expiryInterval = time.Hour
+	// expiryInterval is the time between two checks for expired entries, and
+	// originalInterval the one for uploaded files, whose limit is strict.
+	expiryInterval   = time.Hour
+	originalInterval = time.Minute
 	// maxStarts is the number of starts after which a job that ended the
 	// service each time fails.
 	maxStarts = 3
@@ -43,6 +45,8 @@ const (
 var (
 	ErrForbidden = errors.New("path outside the roots")
 	ErrQueueFull = errors.New("queue full")
+	// ErrNoOriginal reports a medium the project has to upload first.
+	ErrNoOriginal = errors.New("the file is missing, upload it first")
 )
 
 // Service processes media into the store.
@@ -57,17 +61,31 @@ type Service struct {
 	queued     map[string]string
 	unfinished map[string]string
 	locks      map[string]*keyLock
-	Store      store.Store
+	// running counts the jobs at work on a medium, whose original stays meanwhile.
+	running map[string]int
+	// ready gets one entry for each job in the queue, if Projects shares the
+	// workers among several services.
+	ready chan struct{}
+	Store store.Store
 	// Roots are the directories whose files jobs may name, as ResolveRoots returns them.
 	Roots   []string
 	pending []store.Job
 	// QueueSize bounds the jobs waiting in memory; zero means 4096.
 	QueueSize int
-	once      sync.Once
-	mu        sync.Mutex
-	// submitting serializes Submit from the look for an unfinished job to the new one.
+	// maxOriginalBytes bounds the originals of a project, and reserved counts
+	// the bytes of the uploads in progress.
+	maxOriginalBytes int64
+	reserved         int64
+	uploadIdle       time.Duration
+	once             sync.Once
+	mu               sync.Mutex
+	// submitting serializes Submit from the look for an unfinished job to the
+	// new one, and every change of the set of originals with the start and end
+	// of the jobs that need them.
 	submitting sync.Mutex
 	prepared   bool
+	// uploads is true for a project: its media arrive as uploads, not as paths.
+	uploads bool
 }
 
 func (s *Service) init() {
@@ -80,6 +98,7 @@ func (s *Service) init() {
 		s.queued = map[string]string{}
 		s.unfinished = map[string]string{}
 		s.locks = map[string]*keyLock{}
+		s.running = map[string]int{}
 		if s.Now == nil {
 			s.Now = time.Now
 		}
@@ -173,6 +192,11 @@ func (s *Service) Process(ctx context.Context, path string, r *recipe.Recipe) (a
 	if err == nil {
 		err = s.verify(path, &m)
 	}
+	if s.uploads {
+		for i := range result.Errors {
+			result.Errors[i].Message = s.redact(result.Errors[i].Message)
+		}
+	}
 	if err == nil {
 		result, err = s.Store.Install(m.SHA256, &result, staging.Path)
 	}
@@ -253,11 +277,9 @@ func (s *Service) Submit(path string, spec json.RawMessage) (store.Job, error) {
 	if err != nil {
 		return store.Job{}, err
 	}
-	r := recipe.Default()
-	if len(spec) > 0 && !bytes.Equal(spec, []byte("null")) {
-		if r, err = recipe.Read(bytes.NewReader(spec)); err != nil {
-			return store.Job{}, err
-		}
+	r, err := readRecipe(spec)
+	if err != nil {
+		return store.Job{}, err
 	}
 	f, err := s.open(resolved)
 	if err != nil {
@@ -271,38 +293,77 @@ func (s *Service) Submit(path string, spec json.RawMessage) (store.Job, error) {
 	if err != nil {
 		return store.Job{}, err
 	}
+
+	return s.accept(resolved, sum, &r, spec)
+}
+
+// readRecipe reads the recipe of a request; without one the default applies.
+func readRecipe(spec json.RawMessage) (recipe.Recipe, error) {
+	if len(spec) == 0 || bytes.Equal(spec, []byte("null")) {
+		return recipe.Default(), nil
+	}
+
+	return recipe.Read(bytes.NewReader(spec))
+}
+
+// accept stores and queues the job for a medium, or returns the unfinished job
+// that does the same. The path is empty for an uploaded medium.
+func (s *Service) accept(path, sum string, r *recipe.Recipe, spec json.RawMessage) (store.Job, error) {
 	s.submitting.Lock()
 	defer s.submitting.Unlock()
-	task := taskOf(resolved, sum, r.Hash())
+	task := taskOf(path, sum, r.Hash())
 	if j, ok := s.unfinishedJob(task); ok {
 		return j, nil
 	}
 	id := make([]byte, 16)
 	_, _ = rand.Read(id)
 	now := s.now()
-	j := store.Job{ID: hex.EncodeToString(id), Path: resolved, SHA256: sum, Recipe: r.Hash(), State: store.Queued, Created: now, Updated: now, Spec: spec}
+	j := store.Job{ID: hex.EncodeToString(id), Path: path, SHA256: sum, Recipe: r.Hash(), State: store.Queued, Created: now, Updated: now, Spec: spec}
 	if s.Store.Touch(sum, j.Recipe, s.Now()) == nil {
 		j.State = store.Done
+	} else if s.uploads && !s.Store.HasOriginal(sum) {
+		return store.Job{}, ErrNoOriginal
 	}
 	if err := s.Store.PutJob(&j); err != nil {
 		return store.Job{}, err
 	}
-	if j.State == store.Queued {
-		s.mark(j.ID, task)
-		select {
-		case s.queue <- j.ID:
-		default:
-			s.unmark(j.ID)
-			j.State, j.Error = store.Failed, ErrQueueFull.Error()
-			if err := s.Store.PutJob(&j); err != nil {
-				return store.Job{}, err
-			}
-
-			return j, ErrQueueFull
-		}
+	if j.State == store.Done {
+		return j, nil
+	}
+	s.mark(j.ID, task)
+	if s.enqueue(j.ID) {
+		return j, nil
+	}
+	s.unmark(j.ID)
+	if s.uploads {
+		// the project repeats the request later: a failed job would be of no use
+		return store.Job{}, errors.Join(ErrQueueFull, s.Store.RemoveJob(j.ID))
+	}
+	j.State, j.Error = store.Failed, ErrQueueFull.Error()
+	if err := s.Store.PutJob(&j); err != nil {
+		return store.Job{}, err
 	}
 
-	return j, nil
+	return j, ErrQueueFull
+}
+
+// enqueue puts a job into the queue, if there is room.
+func (s *Service) enqueue(id string) bool {
+	select {
+	case s.queue <- id:
+		s.announce()
+		return true
+	default:
+		return false
+	}
+}
+
+// announce tells shared workers of a job in the queue. It never blocks: ready
+// has room for the jobs of every queue.
+func (s *Service) announce() {
+	if s.ready != nil {
+		s.ready <- struct{}{}
+	}
 }
 
 // Prepare checks that the store is writable, removes the leftovers of ended
@@ -327,26 +388,44 @@ func (s *Service) Prepare() error {
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.prepared = true
 	for i := range unfinished {
 		j := &unfinished[i]
+		task := taskOf(j.Path, j.SHA256, j.Recipe)
+		if len(s.pending) == 0 {
+			if !s.mark(j.ID, task) {
+				continue // Submit queued it already
+			}
+			if s.enqueue(j.ID) {
+				continue
+			}
+			s.unmark(j.ID)
+		}
+		// no room: it enters the queue later, but is known before the first request
 		s.pending = append(s.pending, *j)
-		// known before the first request, although the job enters the queue later
-		if task := taskOf(j.Path, j.SHA256, j.Recipe); s.unfinished[task] == "" {
+		s.mu.Lock()
+		if s.unfinished[task] == "" {
 			s.unfinished[task] = j.ID
 		}
+		s.mu.Unlock()
 	}
+	s.mu.Lock()
+	s.prepared = true
+	s.mu.Unlock()
 
 	return nil
 }
 
 // expire removes the entries of the store older than the retention.
 func (s *Service) expire() {
-	if err := s.Store.Expire(s.Now().Add(-Retention)); err != nil {
+	before := s.Now().Add(-Retention)
+	if err := s.Store.Expire(before); err != nil {
 		s.Log.Error("expiry", "error", err)
 	}
+	if s.uploads {
+		s.expireOriginals(before)
+		return
+	}
+	expireAbandoned(s.Store, nil, before, s.Log)
 }
 
 // Run queues the unfinished jobs of the store and works on the queue with
@@ -362,37 +441,9 @@ func (s *Service) Run(ctx context.Context, workers int) error {
 			return err
 		}
 	}
-	s.mu.Lock()
-	pending := s.pending
-	s.pending = nil
-	s.mu.Unlock()
 	var wg sync.WaitGroup
-	wg.Go(func() {
-		// waits for room in the queue, so no unfinished job is lost
-		for i := range pending {
-			id := pending[i].ID
-			if !s.mark(id, taskOf(pending[i].Path, pending[i].SHA256, pending[i].Recipe)) {
-				continue // Submit queued it already
-			}
-			select {
-			case s.queue <- id:
-			case <-ctx.Done():
-				return
-			}
-		}
-	})
-	wg.Go(func() {
-		tick := time.NewTicker(expiryInterval)
-		defer tick.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-				s.expire()
-			}
-		}
-	})
+	wg.Go(func() { s.feed(ctx) })
+	wg.Go(func() { every(ctx, expiryInterval, s.expire) })
 	for range max(workers, 1) {
 		wg.Go(func() {
 			for {
@@ -408,6 +459,41 @@ func (s *Service) Run(ctx context.Context, workers int) error {
 	wg.Wait()
 
 	return nil
+}
+
+// feed queues the unfinished jobs Prepare had no room for. It waits for room,
+// so none is lost.
+func (s *Service) feed(ctx context.Context) {
+	s.mu.Lock()
+	pending := s.pending
+	s.pending = nil
+	s.mu.Unlock()
+	for i := range pending {
+		id := pending[i].ID
+		if !s.mark(id, taskOf(pending[i].Path, pending[i].SHA256, pending[i].Recipe)) {
+			continue // Submit queued it already
+		}
+		select {
+		case s.queue <- id:
+			s.announce()
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// every calls a function at an interval until the context ends.
+func every(ctx context.Context, interval time.Duration, f func()) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			f()
+		}
+	}
 }
 
 // taskOf names what a job does: one recipe for one content at one path. The
@@ -462,57 +548,99 @@ func (s *Service) unmark(id string) {
 
 // work runs one job and stores its outcome.
 func (s *Service) work(ctx context.Context, id string) {
-	defer s.unmark(id)
-	j, err := s.Store.Job(id)
-	if err != nil {
-		s.Log.Error("job lost", "job", id, "error", err)
+	j, ok := s.begin(id)
+	if !ok {
 		return
 	}
-	if j.State == store.Done || j.State == store.Failed {
-		// queued twice: by Submit and as unfinished job at the start
-		return
-	}
-	if j.Starts >= maxStarts {
-		j.State, j.Updated = store.Failed, s.now()
-		j.Error = fmt.Sprintf("the service ended %d times while working on this job", j.Starts)
-		s.Log.Error("job failed", "job", id, "path", j.Path, "error", j.Error)
-		s.putJob(&j)
-		return
-	}
-	// counted before the work: a crash leaves the count, an orderly stop takes it back
-	j.State, j.Updated, j.Starts = store.Running, s.now(), j.Starts+1
-	if err = s.Store.PutJob(&j); err != nil {
-		s.Log.Error("job not stored", "job", id, "error", err)
-		return
-	}
-	r := recipe.Default()
-	if len(j.Spec) > 0 && !bytes.Equal(j.Spec, []byte("null")) {
-		r, err = recipe.Read(bytes.NewReader(j.Spec))
-	}
+	path := j.Path
+	r, err := readRecipe(j.Spec)
 	if err == nil {
-		// the path is resolved again: its links may have changed since the job was queued
-		_, err = s.Resolve(j.Path)
+		if s.uploads {
+			path, err = s.Store.OriginalPath(j.SHA256)
+		} else {
+			// the path is resolved again: its links may have changed since the job was queued
+			_, err = s.Resolve(path)
+		}
 	}
+	sha := j.SHA256
 	if err == nil {
 		var m analyze.Medium
-		m, _, err = s.Process(ctx, j.Path, &r)
+		m, _, err = s.Process(ctx, path, &r)
 		if err == nil && m.SHA256 != j.SHA256 {
-			s.Log.Warn("file changed after the job was queued", "job", id, "path", j.Path)
+			s.Log.Warn("file changed after the job was queued", "job", id, "path", path)
 			j.SHA256 = m.SHA256
 		}
 	}
 	if ctx.Err() != nil {
 		// stopped: the job runs again after the restart
 		j.State, j.Starts = store.Queued, j.Starts-1
-		s.putJob(&j)
+		s.end(&j, sha)
 		return
 	}
 	j.State, j.Updated = store.Done, s.now()
 	if err != nil {
 		j.State, j.Error = store.Failed, err.Error()
-		s.Log.Error("job failed", "job", id, "path", j.Path, "error", err)
+		if s.uploads {
+			j.Error = s.redact(j.Error)
+		}
+		s.Log.Error("job failed", "job", id, "path", path, "error", err)
 	}
-	s.putJob(&j)
+	s.end(&j, sha)
+}
+
+// begin marks a queued job as running; it reports false if there is nothing to do.
+func (s *Service) begin(id string) (store.Job, bool) {
+	s.submitting.Lock()
+	defer s.submitting.Unlock()
+	j, err := s.Store.Job(id)
+	if err != nil {
+		if s.uploads && errors.Is(err, store.ErrNotFound) {
+			s.Log.Info("job went with its original", "job", id)
+		} else {
+			s.Log.Error("job lost", "job", id, "error", err)
+		}
+		s.unmark(id)
+		return store.Job{}, false
+	}
+	if j.Finished() {
+		// queued twice: by Submit and as unfinished job at the start
+		s.unmark(id)
+		return store.Job{}, false
+	}
+	if j.Starts >= maxStarts {
+		j.State, j.Updated = store.Failed, s.now()
+		j.Error = fmt.Sprintf("the service ended %d times while working on this job", j.Starts)
+		s.Log.Error("job failed", "job", id, "path", j.Path, "error", j.Error)
+		s.putJob(&j)
+		s.unmark(id)
+		s.dropOriginal(j.SHA256)
+		return store.Job{}, false
+	}
+	// counted before the work: a crash leaves the count, an orderly stop takes it back
+	j.State, j.Updated, j.Starts = store.Running, s.now(), j.Starts+1
+	if err = s.Store.PutJob(&j); err != nil {
+		s.Log.Error("job not stored", "job", id, "error", err)
+		s.unmark(id)
+		return store.Job{}, false
+	}
+	s.running[j.SHA256]++
+
+	return j, true
+}
+
+// end stores the outcome of a job. sha is the medium the job was queued for.
+func (s *Service) end(j *store.Job, sha string) {
+	s.submitting.Lock()
+	defer s.submitting.Unlock()
+	s.putJob(j)
+	s.unmark(j.ID)
+	s.running[sha]--
+	if s.running[sha] <= 0 {
+		delete(s.running, sha)
+	}
+	if j.Finished() {
+		s.dropOriginal(sha)
+	}
 }
 
 // putJob stores a job and logs a failure.

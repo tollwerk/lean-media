@@ -4,7 +4,9 @@
 //	media/<sha256>/results/<recipe>/result.json result of one recipe
 //	media/<sha256>/results/<recipe>/<file>      produced files
 //	jobs/<id>.json                              jobs of the service
-//	staging/<unique>/                           a result until it is complete
+//	staging/<unique>/                           a result or an upload until it is complete
+//	originals/<sha256>/original                 uploaded file of a project
+//	projects/<name>/                            store of a project, with the directories above
 //
 // A result appears in one rename, complete with its result.json, so two
 // processes on the same store never see or remove half of one.
@@ -168,8 +170,8 @@ func (s Store) DeleteResult(sha, recipe string) error {
 	}
 	for i := range jobs {
 		j := &jobs[i]
-		if j.SHA256 == sha && j.Recipe == recipe && (j.State == Done || j.State == Failed) {
-			if removeErr := s.removeJob(j.ID); removeErr != nil {
+		if j.SHA256 == sha && j.Recipe == recipe && j.Finished() {
+			if removeErr := s.RemoveJob(j.ID); removeErr != nil {
 				return removeErr
 			}
 		}
@@ -204,6 +206,12 @@ func (s Store) removeBareMedium(sha string) error {
 // Expire removes the entries untouched since before: finished jobs, results
 // and the analyses of media without results.
 func (s Store) Expire(before time.Time) error {
+	return s.expire(before, false)
+}
+
+// expire removes the entries untouched since before; unfinished jobs only on
+// request.
+func (s Store) expire(before time.Time, unfinished bool) error {
 	jobs, err := s.jobs()
 	if err != nil {
 		return err
@@ -211,8 +219,8 @@ func (s Store) Expire(before time.Time) error {
 	for i := range jobs {
 		j := &jobs[i]
 		updated, parseErr := time.Parse(time.RFC3339, j.Updated)
-		if (j.State == Done || j.State == Failed) && (parseErr != nil || updated.Before(before)) {
-			if removeErr := s.removeJob(j.ID); removeErr != nil {
+		if (unfinished || j.Finished()) && (parseErr != nil || updated.Before(before)) {
+			if removeErr := s.RemoveJob(j.ID); removeErr != nil {
 				return removeErr
 			}
 		}
@@ -342,8 +350,9 @@ func (s Store) Open(sha, recipe, name string) (*os.File, error) {
 
 // Job is a queued, running, finished or failed job of the service.
 type Job struct {
-	ID      string `json:"id"`
-	Path    string `json:"path"`
+	ID string `json:"id"`
+	// Path is empty for a job of a project, which names its medium by the hash.
+	Path    string `json:"path,omitempty"`
 	SHA256  string `json:"sha256"`
 	Recipe  string `json:"recipe"`
 	State   string `json:"state"`
@@ -354,6 +363,11 @@ type Job struct {
 	Spec json.RawMessage `json:"spec"`
 	// Starts counts the starts that the service did not end in order.
 	Starts int `json:"starts,omitempty"`
+}
+
+// Finished is true for a job that will not change any more.
+func (j *Job) Finished() bool {
+	return j.State == Done || j.State == Failed
 }
 
 // States of a job.
@@ -433,7 +447,8 @@ func (s Store) jobs() ([]Job, error) {
 	return jobs, nil
 }
 
-func (s Store) removeJob(id string) error {
+// RemoveJob removes a stored job; a missing one is fine.
+func (s Store) RemoveJob(id string) error {
 	path, err := s.jobPath(id)
 	if err != nil {
 		return err

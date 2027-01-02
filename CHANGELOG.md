@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+### Added
+
+- `serve --token` shares one service among projects: each has a token, uploads its files with `PUT /media/{sha256}/original` and sees only its own data. Their jobs take turns, and an original goes once its jobs have ended, at the latest after 24 hours. With `--root`, requests and answers stay as in version 1.0.
+- `--max-original-bytes` bounds the originals of each project, 10 GB by default.
+
 ## 1.0.0 - 2027-01-01
 
 First release.

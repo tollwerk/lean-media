@@ -5,6 +5,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -266,6 +267,72 @@ func TestIntegrationServiceJob(t *testing.T) {
 	if failure != nil {
 		t.Fatalf("%v: %s", failure, stderr)
 	}
+}
+
+// TestIntegrationProjectJob uploads a photo as a project and runs a job for it
+// with the real tools; the original goes with the job.
+func TestIntegrationProjectJob(t *testing.T) {
+	const token = "integration"
+	data := photo(t)
+	app, _, stderr := realApp(t)
+	var failure error
+	app.Serve = func(ctx context.Context, srv *http.Server) error {
+		server := httptest.NewServer(srv.Handler)
+		defer server.Close()
+		failure = projectJob(ctx, server.URL, token, data)
+
+		return errors.New("done")
+	}
+	app.Run(context.Background(), []string{"serve", "--token", fmt.Sprintf("website:%x", sha256.Sum256([]byte(token))), "--listen", "127.0.0.1:0"})
+	if failure != nil {
+		t.Fatalf("%v: %s", failure, stderr)
+	}
+}
+
+func projectJob(ctx context.Context, base, token string, data []byte) error {
+	sha := fmt.Sprintf("%x", sha256.Sum256(data))
+	call := func(method, target, body string, v any) (int, error) {
+		req, err := http.NewRequestWithContext(ctx, method, base+target, strings.NewReader(body))
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if v != nil {
+			return resp.StatusCode, json.NewDecoder(resp.Body).Decode(v)
+		}
+
+		return resp.StatusCode, nil
+	}
+	request := `{"sha256":"` + sha + `","recipe":{"widths":[160]}}`
+	if status, err := call("POST", "/jobs", request, nil); err != nil || status != http.StatusNotFound {
+		return fmt.Errorf("POST /jobs before the upload: %d, %v", status, err)
+	}
+	if status, err := call("PUT", "/media/"+sha+"/original", string(data), nil); err != nil || status != http.StatusCreated {
+		return fmt.Errorf("PUT: %d, %v", status, err)
+	}
+	var j store.Job
+	if status, err := call("POST", "/jobs", request, &j); err != nil || status != http.StatusAccepted {
+		return fmt.Errorf("POST /jobs: %d, %v", status, err)
+	}
+	for deadline := time.Now().Add(2 * time.Minute); j.State != store.Done; time.Sleep(200 * time.Millisecond) {
+		if _, err := call("GET", "/jobs/"+j.ID, "", &j); err != nil || j.State == store.Failed || time.Now().After(deadline) {
+			return fmt.Errorf("job %+v, %v", j, err)
+		}
+	}
+	var doc report.Document
+	if status, err := call("GET", "/media/"+sha, "", &doc); err != nil || status != http.StatusOK || len(doc.Results) != 1 || doc.File.Name != "original" {
+		return fmt.Errorf("GET /media: %d, %v, %+v", status, err, doc)
+	}
+	if status, err := call("POST", "/jobs", `{"sha256":"`+sha+`","recipe":{"widths":[80]}}`, nil); err != nil || status != http.StatusNotFound {
+		return fmt.Errorf("the original outlived its job: %d, %v", status, err)
+	}
+
+	return nil
 }
 
 func serviceJob(ctx context.Context, base, path string) error {

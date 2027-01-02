@@ -51,6 +51,8 @@ Usage:
   lean-media serve [options]              run the HTTP service
       --listen <addr>                     default :8080
       --root <dir>                        directory whose files requests may name, may repeat
+      --token <project>:<sha256>          project and the SHA-256 of its token, may repeat
+      --max-original-bytes <n>            originals per project, default 10737418240, 0: no limit
   lean-media tools                        print every tool with its version and a self-test result
   lean-media version
 
@@ -415,23 +417,47 @@ func (a *App) tools(ctx context.Context, args []string) error {
 	return checkErr
 }
 
+// server is the service with roots or the one with projects.
+type server interface {
+	Prepare() error
+	Run(ctx context.Context, workers int) error
+	Handler(statuses []tools.Status) http.Handler
+}
+
 func (a *App) serve(ctx context.Context, args []string) error {
 	var listen string
-	var roots multi
+	var maxOriginalBytes int64
+	var roots, entries multi
+	var envErrs []error
 	o, rest, err := a.parse("serve", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&listen, "listen", a.env("LISTEN", ":8080"), "")
 		fs.Var(&roots, "root", "")
+		fs.Var(&entries, "token", "")
+		fs.Int64Var(&maxOriginalBytes, "max-original-bytes", a.envInt("MAX_ORIGINAL_BYTES", 10<<30, &envErrs), "")
 	})
 	if err != nil {
 		return err
 	}
+	if envErr := errors.Join(envErrs...); envErr != nil {
+		return usageError{envErr.Error()}
+	}
 	if len(roots) == 0 && a.env("ROOT", "") != "" {
 		roots = strings.Split(a.env("ROOT", ""), string(os.PathListSeparator))
 	}
-	if len(rest) > 0 || len(roots) == 0 {
-		return usageError{"serve needs at least one --root and no other arguments"}
+	if len(entries) == 0 && a.env("TOKEN", "") != "" {
+		entries = strings.Split(a.env("TOKEN", ""), ",")
+	}
+	if len(rest) > 0 || (len(roots) == 0) == (len(entries) == 0) {
+		return usageError{"serve needs at least one --root or at least one --token, not both, and no other arguments"}
+	}
+	if maxOriginalBytes < 0 {
+		return usageError{"max-original-bytes cannot be negative; 0 means no limit"}
 	}
 	resolved, err := service.ResolveRoots(roots)
+	if err != nil {
+		return usageError{err.Error()}
+	}
+	tokens, err := service.ParseTokens(entries)
 	if err != nil {
 		return usageError{err.Error()}
 	}
@@ -441,17 +467,21 @@ func (a *App) serve(ctx context.Context, args []string) error {
 	if failing := tools.Summary(statuses); failing != "" {
 		svc.Log.Warn("tools failed their self-test", "tools", failing)
 	}
+	var jobs server = svc
+	if len(tokens) > 0 {
+		jobs = &service.Projects{Service: svc, Tokens: tokens, MaxOriginalBytes: maxOriginalBytes}
+	}
 	// before the first request: a job submitted meanwhile would be queued twice
-	if prepareErr := svc.Prepare(); prepareErr != nil {
+	if prepareErr := jobs.Prepare(); prepareErr != nil {
 		return prepareErr
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	srv := &http.Server{Addr: listen, Handler: svc.Handler(statuses), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: listen, Handler: jobs.Handler(statuses), ReadHeaderTimeout: 10 * time.Second}
 	errs := make(chan error, 2)
-	go func() { errs <- svc.Run(ctx, o.workers) }()
+	go func() { errs <- jobs.Run(ctx, o.workers) }()
 	go func() { errs <- a.Serve(ctx, srv) }()
-	svc.Log.Info("serving", "listen", listen, "roots", resolved, "workers", o.workers)
+	svc.Log.Info("serving", "listen", listen, "roots", resolved, "tokens", len(tokens), "workers", o.workers)
 	err = <-errs
 	stop()
 	// wait for the other one, so no job writes into the store after the return

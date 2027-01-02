@@ -1,0 +1,316 @@
+package service
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tollwerk/lean-media/internal/analyze"
+	"github.com/tollwerk/lean-media/internal/recipe"
+	"github.com/tollwerk/lean-media/internal/store"
+	"github.com/tollwerk/lean-media/internal/work"
+)
+
+// defaultUploadIdle is the longest time an upload may bring no data.
+const defaultUploadIdle = 60 * time.Second
+
+// Errors of an upload.
+var (
+	errBadHash    = errors.New("the address must name the SHA-256 of the file in lowercase hex")
+	errOtherHash  = errors.New("the content has another SHA-256 than the address")
+	errIncomplete = errors.New("the file arrived incomplete")
+	errNoRoom     = errors.New("too many bytes of originals wait in this project")
+)
+
+type mediumJobRequest struct {
+	SHA256 string          `json:"sha256"`
+	Recipe json.RawMessage `json:"recipe"`
+}
+
+// postMediumJob queues a job of a project for an uploaded medium.
+func (s *Service) postMediumJob(w http.ResponseWriter, r *http.Request) {
+	var req mediumJobRequest
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&req); err != nil || !store.ValidHash(req.SHA256) {
+		writeError(w, http.StatusBadRequest, "body must be {\"sha256\": \"…\", \"recipe\": {…}}")
+		return
+	}
+	spec, err := readRecipe(req.Recipe)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	j, err := s.accept("", req.SHA256, &spec, req.Recipe)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusAccepted, j)
+	case errors.Is(err, ErrNoOriginal):
+		writeError(w, http.StatusNotFound, ErrNoOriginal.Error())
+	case errors.Is(err, ErrQueueFull):
+		writeError(w, http.StatusTooManyRequests, ErrQueueFull.Error())
+	case errors.Is(err, recipe.ErrInvalid):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		s.Log.Error("job not accepted", "error", err)
+		writeError(w, http.StatusInternalServerError, "job not accepted")
+	}
+}
+
+// putOriginal takes the file of a project.
+func (s *Service) putOriginal(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength < 0 {
+		writeError(w, http.StatusLengthRequired, "the upload needs a Content-Length")
+		return
+	}
+	control := http.NewResponseController(w)
+	created, err := s.upload(r.PathValue("sha256"), r.ContentLength, &idleReader{r: r.Body, control: control, limit: s.uploadIdle})
+	// the server reads what is left of the body before it answers: not for long
+	// after an error, and not at all after a stall
+	rest := time.Time{}
+	if err != nil {
+		rest = time.Now()
+		if !errors.Is(err, errIncomplete) {
+			rest = rest.Add(s.uploadIdle)
+		}
+	}
+	_ = control.SetReadDeadline(rest)
+	switch {
+	case err == nil && created:
+		w.WriteHeader(http.StatusCreated)
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, errBadHash):
+		writeError(w, http.StatusBadRequest, errBadHash.Error())
+	case errors.Is(err, analyze.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+	case errors.Is(err, errNoRoom):
+		writeError(w, http.StatusTooManyRequests, errNoRoom.Error())
+	case errors.Is(err, errOtherHash):
+		writeError(w, http.StatusUnprocessableEntity, errOtherHash.Error())
+	case errors.Is(err, errIncomplete):
+		writeError(w, http.StatusRequestTimeout, errIncomplete.Error())
+	default:
+		s.Log.Error("upload not stored", "error", err)
+		writeError(w, http.StatusInternalServerError, "file not stored")
+	}
+}
+
+// idleReader ends a request whose body brings no data for a while. A limit for
+// the whole transfer would hit large files on slow connections.
+type idleReader struct {
+	r       io.Reader
+	control *http.ResponseController
+	limit   time.Duration
+}
+
+func (i *idleReader) Read(p []byte) (int, error) {
+	// a server without deadlines still has those of the connection
+	_ = i.control.SetReadDeadline(time.Now().Add(i.limit))
+	n, err := i.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = fmt.Errorf("%w: %w", errIncomplete, err)
+	}
+
+	return n, err
+}
+
+// upload stores a file under the hash of its content; created is false if the
+// project has it already.
+func (s *Service) upload(sha string, size int64, body io.Reader) (created bool, err error) {
+	if !store.ValidHash(sha) {
+		return false, errBadHash
+	}
+	for _, limit := range []int64{s.Analyzer.MaxBytes, s.maxOriginalBytes} {
+		if limit > 0 && size > limit {
+			return false, fmt.Errorf("%w: %d bytes", analyze.ErrTooLarge, size)
+		}
+	}
+	if s.Store.HasOriginal(sha) {
+		// read all the same, so the answer is true and the connection stays usable
+		return false, receive(io.Discard, body, sha, size)
+	}
+	if reserveErr := s.reserve(size); reserveErr != nil {
+		return false, reserveErr
+	}
+	defer func() {
+		s.mu.Lock()
+		s.reserved -= size
+		s.mu.Unlock()
+	}()
+	staging, err := work.New(s.Store.StagingDir(), "")
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = staging.Close() }()
+	f, err := os.OpenFile(filepath.Join(staging.Path, store.OriginalName), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false, fmt.Errorf("upload: %w", err)
+	}
+	err = receive(f, body, sha, size)
+	if err == nil {
+		// a crash must not leave an original with other content than its hash says
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return false, err
+	}
+	s.submitting.Lock()
+	defer s.submitting.Unlock()
+
+	return s.Store.InstallOriginal(sha, staging.Path, s.Now())
+}
+
+// receive copies a body of a known size and checks its hash.
+func receive(w io.Writer, body io.Reader, sha string, size int64) error {
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(body, size))
+	if err != nil {
+		return fmt.Errorf("upload: %w", err)
+	}
+	if n != size {
+		return errIncomplete
+	}
+	if hex.EncodeToString(h.Sum(nil)) != sha {
+		return errOtherHash
+	}
+
+	return nil
+}
+
+// reserve makes room for an upload within the limit of the project.
+func (s *Service) reserve(size int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.maxOriginalBytes > 0 {
+		originals, err := s.Store.Originals()
+		if err != nil {
+			return err
+		}
+		used := s.reserved
+		for _, o := range originals {
+			used += o.Bytes
+		}
+		if used > s.maxOriginalBytes-size {
+			return errNoRoom
+		}
+	}
+	s.reserved += size
+
+	return nil
+}
+
+// dropOriginal removes an original no unfinished job needs. The caller holds
+// submitting.
+func (s *Service) dropOriginal(sha string) {
+	if !s.uploads || s.wanted(sha) {
+		return
+	}
+	if err := s.Store.RemoveOriginal(sha); err != nil {
+		s.Log.Error("original not removed", "error", err)
+	}
+}
+
+// wanted is true while an unfinished job needs the original of a medium.
+func (s *Service) wanted(sha string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for task := range s.unfinished {
+		if strings.HasPrefix(task, sha) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// expireOriginals removes the originals that arrived before a time together
+// with their waiting jobs, which then have nothing to work on. A medium at work
+// stays until its job has ended.
+func (s *Service) expireOriginals(before time.Time) {
+	s.submitting.Lock()
+	defer s.submitting.Unlock()
+	originals, err := s.Store.Originals()
+	if err != nil {
+		s.Log.Error("expiry of originals", "error", err)
+		return
+	}
+	expired := map[string]bool{}
+	for _, o := range originals {
+		if !o.Arrived.Before(before) || s.running[o.SHA256] > 0 {
+			continue
+		}
+		if removeErr := s.Store.RemoveOriginal(o.SHA256); removeErr != nil {
+			s.Log.Error("original not removed", "error", removeErr)
+			continue
+		}
+		expired[o.SHA256] = true
+	}
+	if len(expired) == 0 {
+		return
+	}
+	jobs, err := s.Store.Unfinished()
+	if err != nil {
+		s.Log.Error("expiry of originals", "error", err)
+		return
+	}
+	for i := range jobs {
+		if !expired[jobs[i].SHA256] {
+			continue
+		}
+		if err := s.Store.RemoveJob(jobs[i].ID); err != nil {
+			s.Log.Error("job not removed", "job", jobs[i].ID, "error", err)
+		}
+		s.unmark(jobs[i].ID)
+	}
+	s.Log.Info("originals expired", "count", len(expired))
+}
+
+// expireAbandoned removes the expired data of projects without a token.
+func expireAbandoned(parent store.Store, known map[string]bool, before time.Time, log *slog.Logger) {
+	names, err := parent.Projects()
+	if err != nil {
+		log.Error("expiry", "error", err)
+	}
+	for _, name := range names {
+		if known[name] {
+			continue
+		}
+		project := parent.Project(name)
+		_, sweepErr := work.Sweep(project.StagingDir(), "")
+		if err := errors.Join(sweepErr, project.ExpireAbandoned(before)); err != nil {
+			log.Error("expiry of a project without token", "project", name, "error", err)
+		}
+	}
+}
+
+// redact takes the directories of the service out of a message for a project.
+func (s *Service) redact(message string) string {
+	temp := s.Analyzer.TempDir
+	if temp == "" {
+		temp = os.TempDir()
+	}
+	for _, dir := range []struct{ path, name string }{{s.Store.Dir, "store"}, {temp, "temp"}} {
+		if abs, err := filepath.Abs(dir.path); err == nil {
+			message = strings.ReplaceAll(message, abs, dir.name)
+		}
+		if filepath.IsAbs(dir.path) {
+			continue
+		}
+		message = strings.ReplaceAll(message, filepath.Clean(dir.path)+string(filepath.Separator), dir.name+"/")
+	}
+
+	return message
+}

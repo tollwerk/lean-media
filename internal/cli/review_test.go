@@ -2,8 +2,11 @@ package cli_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,5 +76,55 @@ func TestServeEndsWhenTheStoreIsNotWritable(t *testing.T) {
 	h.env["LEAN_MEDIA_STORE"] = filepath.Join(path, "store")
 	if code := h.run("serve", "--root", filepath.Dir(path)); code != cli.ExitMedium || served || !strings.Contains(h.err.String(), "not writable") {
 		t.Fatalf("exit %d, served %v: %s", code, served, h.err)
+	}
+}
+
+func TestServeTakesEitherRootsOrTokens(t *testing.T) {
+	hash := strings.Repeat("ab", 32)
+	root := t.TempDir()
+	for name, c := range map[string]struct {
+		env  map[string]string
+		want string
+		args []string
+	}{
+		"neither":          {args: nil, want: "not both"},
+		"both":             {args: []string{"--root", root, "--token", "web:" + hash}, want: "not both"},
+		"both, one by env": {args: []string{"--root", root}, env: map[string]string{"LEAN_MEDIA_TOKEN": "web:" + hash}, want: "not both"},
+		"bad project":      {args: []string{"--token", "../x:" + hash}, want: "lowercase letters"},
+		"no hash":          {args: []string{"--token", "web:secret"}, want: "no SHA-256"},
+		"shared token":     {args: []string{"--token", "web:" + hash, "--token", "shop:" + hash}, want: "same token"},
+		"negative limit":   {args: []string{"--token", "web:" + hash, "--max-original-bytes", "-1"}, want: "cannot be negative"},
+		"bad limit":        {args: []string{"--token", "web:" + hash}, env: map[string]string{"LEAN_MEDIA_MAX_ORIGINAL_BYTES": "x"}, want: "MAX_ORIGINAL_BYTES"},
+	} {
+		h := newHarness(t)
+		for k, v := range c.env {
+			h.env[k] = v
+		}
+		if code := h.run(append([]string{"serve"}, c.args...)...); code != cli.ExitUsage || !strings.Contains(h.err.String(), c.want) {
+			t.Errorf("%s: exit %d: %s", name, code, h.err)
+		}
+		if strings.Contains(h.err.String(), "secret") {
+			t.Errorf("%s: the message repeats the entry", name)
+		}
+	}
+}
+
+func TestServeAsksProjectsForTheirToken(t *testing.T) {
+	h := newHarness(t)
+	var without, with int
+	h.app.Serve = func(ctx context.Context, srv *http.Server) error {
+		for token, status := range map[string]*int{"": &without, "Bearer second": &with} {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/tools", http.NoBody)
+			req.Header.Set("Authorization", token)
+			srv.Handler.ServeHTTP(rec, req)
+			*status = rec.Code
+		}
+
+		return errors.New("stopped")
+	}
+	h.env["LEAN_MEDIA_TOKEN"] = fmt.Sprintf("web:%x,web:%x", sha256.Sum256([]byte("first")), sha256.Sum256([]byte("second")))
+	if code := h.run("serve"); code != cli.ExitMedium || without != http.StatusUnauthorized || with != http.StatusOK {
+		t.Fatalf("exit %d, without %d, with %d: %s", code, without, with, h.err)
 	}
 }

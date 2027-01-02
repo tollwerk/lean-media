@@ -34,6 +34,27 @@ curl --request DELETE http://localhost:8080/media/<sha256>/results/<recipe>
 
 Data the caller does not delete goes 24 hours after its job ended.
 
+### One service for several projects
+
+Without a shared folder, each project uploads its files with a token. The service gets only the SHA-256 of the token:
+
+```sh
+TOKEN="$(openssl rand -hex 32)"
+HASH="$(printf %s "$TOKEN" | sha256sum | cut -d ' ' -f 1)"
+docker run --rm --volume lean-media:/data --publish 127.0.0.1:8080:8080 \
+  lean-media serve --token "website:$HASH" --store /data
+```
+
+The project asks for a job with the hash of the file and uploads the file only if the answer is 404:
+
+```sh
+SHA="$(sha256sum photo.jpg | cut -d ' ' -f 1)"
+curl --header "Authorization: Bearer $TOKEN" --data '{"sha256": "'"$SHA"'", "recipe": {"widths": [640]}}' http://localhost:8080/jobs
+curl --header "Authorization: Bearer $TOKEN" --upload-file photo.jpg "http://localhost:8080/media/$SHA/original"
+```
+
+Projects do not see each other, and their jobs take turns. An upload goes once its jobs have ended. The service speaks plain HTTP, so put a proxy with TLS in front of it outside a trusted network; the proxy must allow large bodies and should pass them on without storing them first. The [specification](docs/spec.md#projects) lists limits and errors.
+
 `lean-media tools` lists every tool with its version and checks that it runs; `GET /health` answers 503 while a tool fails.
 
 ## Development

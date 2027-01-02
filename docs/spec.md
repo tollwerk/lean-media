@@ -1,6 +1,6 @@
 # lean-media specification
 
-Status: approved by the maintainer on 22 December 2026. This document is binding: code that disagrees with it is wrong, or the specification changes first.
+Status: approved by the maintainer on 22 December 2026, last extended on 2 January 2027. This document is binding: code that disagrees with it is wrong, or the specification changes first.
 
 lean-media analyzes a medium (image, vector graphic, video, audio) and produces the smallest files that keep a defined perceived quality. It is a command line tool and an HTTP service in one program. It knows no CMS and no web framework; TYPO3 uses it through `tw-base`.
 
@@ -13,7 +13,7 @@ lean-media analyzes a medium (image, vector graphic, video, audio) and produces 
 
 ## Non-goals
 
-- Upload handling, authentication, user interfaces and delivery of the files to browsers; the caller does that.
+- User interfaces and delivery of the files to browsers; the caller does that. Accounts, roles and encryption of the connection: the service knows one kind of token per project, and a reverse proxy supplies TLS.
 - Transcoding video or audio to other codecs. An animated GIF becomes a video on request, see [Video of an animation](#video-of-an-animation).
 - Editing images beyond crop and scale.
 
@@ -30,6 +30,8 @@ lean-media analyzes a medium (image, vector graphic, video, audio) and produces 
 | Fallback | the rendition in the format every browser shows (JPEG, PNG, GIF or SVG), itself optimized; for an animation the unchanged input |
 | Preview | a small SVG made of geometric shapes that stands in for an image while it loads |
 | Store | the directory where lean-media keeps analyses, results and files until the caller has fetched them |
+| Project | a caller of the service with a token and an area of its own in the store |
+| Original | the uploaded input file of a project, kept until its jobs have ended |
 
 ## Media and what lean-media does with them
 
@@ -97,11 +99,13 @@ lean-media faststart <file> <out>       write the MP4 with its index at the fron
 lean-media serve [options]              run the HTTP service
     --listen <addr>                     default :8080
     --root <dir>                        directory whose files requests may name, may repeat
+    --token <project>:<sha256>          project and the SHA-256 of its token, may repeat
+    --max-original-bytes <n>            originals per project, default 10737418240, 0: no limit
 lean-media tools                        print every tool with its version and a self-test result
 lean-media version
 ```
 
-Common options: `--store <dir>` (default `./.lean-media`), `--workers <n>` (default: number of CPUs), `--timeout <duration>` per tool call (default 5m), and the limits `--max-pixels`, `--max-bytes` and `--max-duration`. For `--workers` 0 means the number of CPUs; for `--timeout` and the limits 0 means no limit. Every common option and the options `--listen` and `--root` of `serve` have an environment variable `LEAN_MEDIA_<NAME>`, for example `LEAN_MEDIA_MAX_PIXELS`; several roots are separated by `:`. An invalid or negative value or an empty root is wrong usage.
+Common options: `--store <dir>` (default `./.lean-media`), `--workers <n>` (default: number of CPUs), `--timeout <duration>` per tool call (default 5m), and the limits `--max-pixels`, `--max-bytes` and `--max-duration`. For `--workers` 0 means the number of CPUs; for `--timeout` and the limits 0 means no limit. Every common option and the options of `serve` have an environment variable `LEAN_MEDIA_<NAME>`, for example `LEAN_MEDIA_MAX_PIXELS`; several roots are separated by `:`. Several tokens in `LEAN_MEDIA_TOKEN` are separated by a comma. An invalid or negative value or an empty root is wrong usage. `serve` needs either roots or tokens; both together, or neither, are wrong usage.
 
 Paths may be relative to the current directory. `faststart` keeps `--max-bytes`. It writes nothing and ends with 0 when the index already lies at the front.
 
@@ -109,11 +113,16 @@ Exit codes: 0 success, 1 the medium could not be processed, 2 wrong usage, 3 a r
 
 ## HTTP service
 
-All bodies are JSON. The service accepts no uploads: a request names a file below one of the configured roots, which callers share with the service as a volume. Large videos never travel over HTTP.
+All bodies are JSON, except for the files themselves. The service gets its media in one of two ways:
+
+- **With `--root`,** a request names a file below one of the configured roots, which callers share with the service as a volume. There are no uploads and no tokens; the service ignores an `Authorization` header.
+- **With `--token`,** a project uploads its files and names them by their hash, see [Projects](#projects).
 
 | Method and path | Purpose |
 | --- | --- |
-| `POST /jobs` | queue a job: `{"path": "...", "recipe": {...}}`; answers `202` with the job and the hash of the medium |
+| `POST /jobs` | with `--root`: queue a job: `{"path": "...", "recipe": {...}}`; answers `202` with the job and the hash of the medium |
+| `PUT /media/{sha256}/original` | with `--token`: upload a file; `201`, or `204` if the project has it already |
+| `POST /jobs` | with `--token`: queue a job: `{"sha256": "...", "recipe": {...}}`; answers `202` with the job |
 | `GET /jobs/{id}` | state of a job: `queued`, `running`, `done`, `failed` |
 | `GET /media/{sha256}` | the same document as `lean-media info` |
 | `GET /media/{sha256}/files/{recipe}/{file}` | one produced file of a result; file names repeat across recipes |
@@ -131,6 +140,69 @@ All bodies are JSON. The service accepts no uploads: a request names a file belo
 ### Retention
 
 The store keeps data only as long as the caller needs it. The caller fetches the files of a result and then deletes it with `DELETE`. Data nobody deletes goes 24 hours after the end of its job: the finished job, the result with its files and the analysis of a medium without results. A job that returns a stored result starts its 24 hours again. The service checks at its start and every hour. Working directories go at the end of every job, also after an error; those of an ended process go at the next start of `serve`.
+
+### Projects
+
+With `--token`, several projects share one service without seeing each other. Everything said about the HTTP service also holds here, except for roots and paths.
+
+#### Token
+
+- Every request except `GET /health` carries `Authorization: Bearer <token>`. The token alone determines the project.
+- The service knows only the SHA-256 of a token. It compares hashes in constant time and never logs a token. A hash without salt is safe only for a random token: it consists of at least 32 random bytes, for example from `openssl rand -hex 32`.
+- The name of a project consists of lowercase letters, digits and `-`, starts with a letter or digit and has at most 64 characters. A project may have several tokens, so that a new one can replace the old one without a pause. The same hash for two projects, a malformed name or a malformed hash is wrong usage.
+- The service speaks plain HTTP. Outside a trusted network, a reverse proxy supplies TLS, as the token is otherwise readable on its way.
+
+#### Upload
+
+- The body of `PUT /media/{sha256}/original` is the unchanged file, and the path names the SHA-256 of its content. `Content-Length` is required.
+- The service writes the file under a temporary name while it computes the hash. A file with another hash is discarded. An original appears complete in one rename, so a job never sees half of one.
+- An upload that ends early or brings no data for 60 seconds is discarded. There is no resumption; the caller sends the file again.
+- If the project already has the original, it stays as it is, with its time of arrival.
+- A file above `--max-bytes` is refused. All originals of a project, including uploads in progress, have at most `--max-original-bytes`; beyond that, the service refuses further uploads until jobs have ended.
+- The service does not ask for the name of the file, because a name can hold personal data. In the info document, `file.name` is `original`; a faststart copy therefore always has the extension `.mp4`.
+
+#### Jobs
+
+- A caller first submits the job and uploads the file only after a `404`. If the result is stored already, the job is `done` at once, also without the original.
+- A job has no `path`. A request for the same medium and recipe as an unfinished job of the project gets that job.
+
+#### Separate areas
+
+- Every project has its own area in the store for originals, analyses, results, files and jobs. Requests reach only the area of their project.
+- Data of another project gets the same `404` as data that does not exist. The same medium in two projects is uploaded and computed twice, so neither the answer nor its speed reveals the files of another project.
+- The service runs as one process per store.
+
+#### Turns
+
+- Projects with waiting jobs take turns: after each start of a job, the next project follows. Within a project, the oldest job comes first.
+- A running job is not interrupted. A project without waiting jobs is skipped and gains no advance for later.
+- At most 4096 jobs per project wait at the same time.
+- After a restart, the waiting jobs keep their order within the project; the turns start anew.
+
+#### Retention of originals
+
+- An original goes as soon as its last unfinished job has ended, whether done or failed.
+- It goes at the latest 24 hours after its arrival, also without any job. Its waiting jobs go with it, and a request for them gets `404`; the caller then submits the job and uploads the file again. A running job keeps its original until the job ends. The service checks at its start and every minute.
+- Results and analyses follow [Retention](#retention). A faststart copy and the fallback of an animation keep the metadata of the original, location included, until the result goes.
+- If a project no longer has a token, its jobs no longer run, and all its data goes after the same 24 hours.
+
+#### Errors
+
+Every error has the body `{"error": "..."}`. No answer names a path of the service or another project.
+
+| Status | Cause | Remedy for the caller |
+| --- | --- | --- |
+| `400` | malformed hash, body or recipe; `path` instead of `sha256` | correct the request |
+| `401` | missing, malformed or unknown token, always with the same answer and `WWW-Authenticate: Bearer` | correct the token, then repeat |
+| `404` | unknown job, result or file; for `POST /jobs`: the original is missing | for `POST /jobs`: upload, then repeat |
+| `408` | the upload ended early or brought no data for 60 seconds; nothing is stored | send the file again |
+| `411` | upload without `Content-Length` | send the length |
+| `413` | file above `--max-bytes`, or above `--max-original-bytes` on its own | none, the file stays refused |
+| `422` | the uploaded content has another hash; nothing is stored | compute the hash again, then repeat |
+| `429` | too many waiting jobs or too many bytes of originals in this project | repeat later |
+| `500`, `503` | failure of the service, such as a full disk | repeat later |
+
+The service checks the token before it reads the body. With tokens it never answers `403`; that status comes from a proxy in front of it and says nothing about the medium.
 
 ## Info document
 
@@ -243,7 +315,12 @@ Approved by the maintainer on 1 January 2027, as part of the interface of versio
 - American spelling throughout, as the shared lint configuration of the guidelines demands: the command is `optimize`, the fields are `colorSpace` and `colors`.
 - A produced file is addressed by recipe and name, because the same name occurs in the results of several recipes.
 - `metadata` is missing for GIF, AVIF and JPEG XL instead of reporting `false`.
-- Environment variables exist for the common options, `--listen` and `--root`, not for `--recipe`, `--width` and `--out`.
+- Environment variables exist for the common options and the options of `serve`, not for `--recipe`, `--width` and `--out`.
+
+Approved by the maintainer on 2 January 2027, for version 1.1.0:
+
+- Uploads, one token per project, separate areas, turns between projects and the retention of originals, as specified under [Projects](#projects).
+- Roots and tokens exclude each other, because every project could otherwise read all files below the roots.
 
 Provisional, 28 December 2026:
 
