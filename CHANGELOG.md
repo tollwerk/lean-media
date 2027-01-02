@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.1.0 - 2027-01-02
+
 ### Added
 
 - `serve --token` shares one service among projects: each has a token, uploads its files with `PUT /media/{sha256}/original` and sees only its own data. Their jobs take turns, and an original goes once its jobs have ended, at the latest after 24 hours. With `--root`, requests and answers stay as in version 1.0.
@@ -12,6 +14,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- The service returns the memory of the analysis of a large image before the tools start. This lowers the peak of a job with a large picture.
 - The analysis of an SVG needs less memory, as it makes no copies of the document.
 
 ### Fixed
